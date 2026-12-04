@@ -12,7 +12,7 @@
 // Called from the client via supabase.functions.invoke('ai-lookup', { body: { name, url, categories } }).
 
 const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
-const MODEL = Deno.env.get('RESEARCH_MODEL') || 'claude-3-5-haiku-latest'
+const MODEL = Deno.env.get('RESEARCH_MODEL') || 'claude-haiku-4-5'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',

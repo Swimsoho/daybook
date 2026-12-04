@@ -16,7 +16,7 @@ const TOKEN = Deno.env.get('TMDB_ACCESS_TOKEN') ?? ''
 // For NON-movie lists (books, subscriptions, restaurants, anything you track), recommendations
 // come from an LLM instead of TMDB. Set an ANTHROPIC_API_KEY secret to enable them.
 const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
-const LLM_MODEL = Deno.env.get('SUGGEST_MODEL') || 'claude-3-5-haiku-latest'
+const LLM_MODEL = Deno.env.get('SUGGEST_MODEL') || 'claude-haiku-4-5'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
