@@ -362,6 +362,14 @@ function augmentStandardTrackers(trackers: Tracker[]): Tracker[] {
       }
       return { ...t, columns }
     }
+    if (name === 'ai tools' && !t.columns.some(c => c.key === 'rating')) {
+      // Rating shipped after the AI Tools tracker was first seeded — add it once (after List) so
+      // existing accounts can sort by best. Only adds; never touches the user's other columns.
+      const ratingCol: TrackerColumn = { key: 'rating', name: 'Rating', type: 'rating' }
+      const li = t.columns.findIndex(c => c.key === 'list')
+      const columns = li >= 0 ? [...t.columns.slice(0, li + 1), ratingCol, ...t.columns.slice(li + 1)] : [...t.columns, ratingCol]
+      return { ...t, columns }
+    }
     return t
   })
 }

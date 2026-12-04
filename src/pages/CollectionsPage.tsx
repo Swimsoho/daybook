@@ -136,6 +136,7 @@ export default function CollectionsPage() {
   // Search / sort / per-column filters — apply to every tracker's table, board and gallery.
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null)
+  const [groupBy, setGroupBy] = useState<string | null>(null)
   const [colFilters, setColFilters] = useState<Record<string, string>>({})
   // Free-text per-column filters typed into the boxes under each table header — e.g. "2026" under
   // Release date, "netflix" under Platform. Matched against the same rendered cell text as search.
@@ -295,6 +296,55 @@ export default function CollectionsPage() {
   }
 
   if (!tracker) return <EmptyNote>Collections are switched off in Settings.</EmptyNote>
+
+  // Group the table rows by a chosen select/status column (e.g. Category, List). Plain compute (not
+  // a hook) so it sits safely after the early return; 200-odd rows regroup instantly each render.
+  const groupCol = groupBy ? tracker.columns.find(c => c.key === groupBy) ?? null : null
+  const groupableCols = tracker.columns.filter(c => c.type === 'select' || c.type === 'status')
+  const groupedRows: [string, Entry[]][] | null = (() => {
+    if (!groupCol) return null
+    const m = new Map<string, Entry[]>()
+    for (const e of displayEntries) {
+      const k = String(e.values[groupCol.key] ?? '').trim() || '— none —'
+      const arr = m.get(k); if (arr) arr.push(e); else m.set(k, [e])
+    }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  })()
+  const renderTableRow = (e: Entry) => {
+    const vis = visibleColumns(tracker, e.values)
+    return (
+      <tr
+        key={e.id}
+        className={cn(
+          'border-b border-border/60 last:border-0 hover:bg-accent/50 cursor-pointer',
+          selected.includes(e.id) && 'bg-accent',
+        )}
+        onClick={() => (selectMode ? toggleSelected(e.id) : setEditEntry(e))}
+      >
+        {selectMode && (
+          <td className="pl-3 pr-0 py-2 w-[28px]">
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
+              checked={selected.includes(e.id)}
+              onChange={() => toggleSelected(e.id)}
+              onClick={ev => ev.stopPropagation()}
+            />
+          </td>
+        )}
+        {tracker.columns.map(c => {
+          const hidden = !vis.includes(c)
+          const v = e.values[c.key]
+          const flaggable = (c.type === 'status' || c.type === 'select') && (c.options?.length ?? 0) > 0
+          return (
+            <td key={c.key} className={cn('px-3 py-2', c.isTitle && 'font-medium')}>
+              {hidden ? <span className="text-border">·</span> : flaggable ? <InlineFlag entryId={e.id} col={c} value={v} /> : <CellValue col={c} value={v} />}
+            </td>
+          )
+        })}
+      </tr>
+    )
+  }
 
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -475,9 +525,23 @@ export default function CollectionsPage() {
               </React.Fragment>
             ))}
           </select>
+          {/* Group the Table view by a select/status column (e.g. Category or List) */}
+          {activeView === 'table' && !isMobile && groupableCols.length > 0 && (
+            <select
+              value={groupBy ?? ''}
+              onChange={e => setGroupBy(e.target.value || null)}
+              className={cn(
+                'h-8 rounded-md border bg-card px-2 text-[12px] cursor-pointer outline-none max-w-[170px]',
+                groupBy ? 'border-[hsl(17_63%_47%)] text-foreground' : 'border-border text-muted-foreground',
+              )}
+            >
+              <option value="">Group by…</option>
+              {groupableCols.map(c => <option key={c.key} value={c.key}>Group by {c.name}</option>)}
+            </select>
+          )}
           <span className="text-[11.5px] text-muted-foreground tabular">{displayEntries.length}{displayEntries.length !== entries.length && ` of ${entries.length}`}</span>
-          {filtersActive && (
-            <button onClick={clearControls} className="text-[12px] text-[hsl(17_63%_47%)] hover:underline">Clear</button>
+          {(filtersActive || groupBy) && (
+            <button onClick={() => { clearControls(); setGroupBy(null) }} className="text-[12px] text-[hsl(17_63%_47%)] hover:underline">Clear</button>
           )}
         </div>
       )}
@@ -541,41 +605,18 @@ export default function CollectionsPage() {
               </tr>
             </thead>
             <tbody>
-              {displayEntries.map(e => {
-                const vis = visibleColumns(tracker, e.values)
-                return (
-                  <tr
-                    key={e.id}
-                    className={cn(
-                      'border-b border-border/60 last:border-0 hover:bg-accent/50 cursor-pointer',
-                      selected.includes(e.id) && 'bg-accent',
-                    )}
-                    onClick={() => (selectMode ? toggleSelected(e.id) : setEditEntry(e))}
-                  >
-                    {selectMode && (
-                      <td className="pl-3 pr-0 py-2 w-[28px]">
-                        <input
-                          type="checkbox"
-                          className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
-                          checked={selected.includes(e.id)}
-                          onChange={() => toggleSelected(e.id)}
-                          onClick={ev => ev.stopPropagation()}
-                        />
-                      </td>
-                    )}
-                    {tracker.columns.map(c => {
-                      const hidden = !vis.includes(c)
-                      const v = e.values[c.key]
-                      const flaggable = (c.type === 'status' || c.type === 'select') && (c.options?.length ?? 0) > 0
-                      return (
-                        <td key={c.key} className={cn('px-3 py-2', c.isTitle && 'font-medium')}>
-                          {hidden ? <span className="text-border">·</span> : flaggable ? <InlineFlag entryId={e.id} col={c} value={v} /> : <CellValue col={c} value={v} />}
+              {groupedRows
+                ? groupedRows.map(([label, rows]) => (
+                    <React.Fragment key={label}>
+                      <tr className="bg-muted/50 border-y border-border">
+                        <td colSpan={tracker.columns.length + (selectMode ? 1 : 0)} className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          {groupCol!.name}: {label} <span className="font-normal normal-case tabular">({rows.length})</span>
                         </td>
-                      )
-                    })}
-                  </tr>
-                )
-              })}
+                      </tr>
+                      {rows.map(renderTableRow)}
+                    </React.Fragment>
+                  ))
+                : displayEntries.map(renderTableRow)}
             </tbody>
           </table>
           {entries.length === 0 && <EmptyNote>Nothing here yet.</EmptyNote>}
@@ -1025,9 +1066,10 @@ function MoveToControl({ currentTrackerId, label = 'Move to another list', class
 }
 
 function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open: boolean; entry: Entry | null; onClose: () => void }) {
-  const { addEntry, updateEntry, moveEntries, deleteEntries } = useStore()
+  const { state, addEntry, updateEntry, moveEntries, deleteEntries } = useStore()
   const [form, setForm] = useState<Entry['values']>({})
   const [confirmDel, setConfirmDel] = useState(false)
+  const [dupWarn, setDupWarn] = useState(false)
   const base: Entry['values'] = { ...(entry?.values ?? {}), ...form }
   // default status for new entries
   const statusCol = tracker.columns.find(c => c.type === 'status')
@@ -1046,7 +1088,7 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
     base[watchedCol.key] = watchedEstimate(base) ?? today()
   }
   const vis = visibleColumns(tracker, base)
-  const set = (k: string, v: Entry['values'][string]) => setForm(f => ({ ...f, [k]: v }))
+  const set = (k: string, v: Entry['values'][string]) => { setForm(f => ({ ...f, [k]: v })); if (dupWarn) setDupWarn(false) }
   const titleCol = tracker.columns.find(c => c.isTitle) ?? tracker.columns[0]
   const yrCol = relCol
 
@@ -1059,14 +1101,21 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
       const est = watchedEstimate(base)
       if (est) base[watchedCol.key] = est
     }
+    // Duplicate guard (new entries only): warn once if the title already exists in this list, but
+    // let the user add anyway — it's a nudge, not a block. Second Save goes through.
+    if (!entry && !dupWarn) {
+      const t = String(base[titleCol.key] ?? '').trim().toLowerCase()
+      const dup = state.entries.some(x => x.trackerId === tracker.id && String(x.values[titleCol.key] ?? '').trim().toLowerCase() === t)
+      if (dup) { setDupWarn(true); return }
+    }
     if (entry) { updateEntry(entry.id, base); toast.success('Saved') }
     else { addEntry(tracker.id, base); toast.success(`Added to ${tracker.name}`) }
-    setForm({}); onClose()
+    setForm({}); setDupWarn(false); onClose()
   }
 
   return (
     <Dialog open={open} onOpenChange={o => { if (!o) { setForm({}); setConfirmDel(false); onClose() } }}>
-      <DialogContent className="sm:max-w-[440px] max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[440px] max-h-[85vh] overflow-y-auto" onCloseAutoFocus={() => setDupWarn(false)}>
         <DialogHeader>
           <DialogTitle className="font-display text-lg">{entry ? `Edit — ${tracker.name}` : `New ${tracker.name.replace(/s$/, '').toLowerCase()}`}</DialogTitle>
         </DialogHeader>
@@ -1121,6 +1170,11 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
             </div>
           )}
         </div>
+        {dupWarn && (
+          <p className="text-[12px] rounded-md border border-[hsl(40_80%_55%)] bg-[hsl(45_90%_55%)]/15 px-3 py-2 text-foreground">
+            “{String(base[titleCol.key] ?? '').trim()}” looks like it’s already in {tracker.name}. Rename it, or press <b>Add anyway</b> to keep both.
+          </p>
+        )}
         <DialogFooter className="items-center">
           {entry && !confirmDel && (
             <Button
@@ -1150,7 +1204,7 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
           ) : (
             <>
               <Button variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button onClick={save}>{entry ? 'Save' : 'Add'}</Button>
+              <Button onClick={save}>{entry ? 'Save' : dupWarn ? 'Add anyway' : 'Add'}</Button>
             </>
           )}
         </DialogFooter>
