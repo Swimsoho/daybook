@@ -790,8 +790,13 @@ export function StoreProvider({ children, initial, onChange, fetchLatest, userNa
         )
       },
       addEntry(trackerId, values) {
-        const e: Entry = { id: uid('e'), trackerId, values, created: today() }
-        withAudit(s => ({ ...s, entries: [...s.entries, e] }), auditEvent('created', 'entry', e.id, String(Object.values(values)[0] ?? '')))
+        // AI Tools: anything added after the seeded 205 is "new" (List B) and dated today, whatever
+        // the add path (manual, Suggest, Fill-from-web, import) — so it sorts/groups without hand-setting.
+        const v: Entry['values'] = trackerId === 'trk_ai'
+          ? { ...values, list: String(values.list ?? '').trim() || 'B – new', added: String(values.added ?? '').trim() || today() }
+          : values
+        const e: Entry = { id: uid('e'), trackerId, values: v, created: today() }
+        withAudit(s => ({ ...s, entries: [...s.entries, e] }), auditEvent('created', 'entry', e.id, String(Object.values(v)[0] ?? '')))
       },
       // Move a task out of the to-do world and into a Collection: create an entry in the chosen
       // tracker (title → its title column, notes → a long-text column if it has one, due → a date

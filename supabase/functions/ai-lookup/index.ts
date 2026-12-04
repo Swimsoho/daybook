@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
 Tool: ${name || url}${url && url !== name ? `\nWebsite: ${url}` : ''}
 
 Use the web_search tool to check what this tool actually is if you are not sure. Then return STRICT JSON only, no prose, no code fences, exactly:
-{"what": "<one plain sentence, max ~14 words, what it does for a user>", "category": "<best fit>"}
+{"what": "<one plain sentence, max ~14 words, what it does for a user>", "category": "<best fit>", "url": "<the tool's official homepage as a full https:// URL>"}
 
 For "category", choose the SINGLE best match from this exact list (copy the text verbatim): ${catList}.
 If genuinely none fit, use the closest. Never invent a category outside the list when a list is given.`
@@ -73,11 +73,13 @@ If genuinely none fit, use the closest. Never invent a category outside the list
   try { parsed = JSON.parse(m[0]) } catch { return json({ ok: false, error: 'Could not read the lookup result — try again.' }, 200) }
 
   const what = String(parsed.what ?? '').trim().slice(0, 300)
+  let url2 = String(parsed.url ?? '').trim().slice(0, 300)
+  if (url2 && !/^https?:\/\//i.test(url2)) url2 = `https://${url2}`
   let category = String(parsed.category ?? '').trim()
   // Snap to the exact option text (case-insensitive) when a list was supplied; blank if no match.
   if (categories.length) {
     const hit = categories.find(c => c.toLowerCase() === category.toLowerCase())
     category = hit ?? ''
   }
-  return json({ ok: true, what, category })
+  return json({ ok: true, what, category, url: url2 })
 })

@@ -60,6 +60,7 @@ export interface AiLookupResult {
   error?: string
   what?: string
   category?: string
+  url?: string
 }
 
 export interface Cloud {
@@ -330,16 +331,19 @@ function backfillAiEntries(entries: Entry[] | undefined, trackers: Tracker[]): E
   return [...list, ...seedState().entries.filter(e => e.trackerId === 'trk_ai')]
 }
 
-// Populate the AI Tools "Date added" cell from each entry's own created date, once. Lets the list
-// sort and group by month/year added without the user backfilling 200-odd rows by hand.
-function fillAiAddedDates(entries: Entry[]): Entry[] {
+// Fill AI Tools defaults, once, for any row missing them: "Date added" from the entry's own created
+// date, and List = "B – new" (the seeded 205 already carry "A – existing", so only later additions —
+// Suggest/Fill/manual before this shipped — get B). Only adds; never changes a value already set.
+function fillAiDefaults(entries: Entry[]): Entry[] {
   let changed = false
   const out = entries.map(e => {
-    if (e.trackerId === 'trk_ai' && !String(e.values['added'] ?? '').trim()) {
-      changed = true
-      return { ...e, values: { ...e.values, added: (e.created || '').slice(0, 10) } }
-    }
-    return e
+    if (e.trackerId !== 'trk_ai') return e
+    const patch: Entry['values'] = {}
+    if (!String(e.values['added'] ?? '').trim()) patch.added = (e.created || '').slice(0, 10)
+    if (!String(e.values['list'] ?? '').trim()) patch.list = 'B – new'
+    if (!Object.keys(patch).length) return e
+    changed = true
+    return { ...e, values: { ...e.values, ...patch } }
   })
   return changed ? out : entries
 }
@@ -581,7 +585,7 @@ async function loadOrSeedState(ws: WorkspaceRow, ownerName: string): Promise<App
       // it's actually missing — never touches anything the person's already renamed/added.
       collections: backfillByName(loaded.collections, seedState().collections, ['notes', 'ideas', 'dates', 'health', 'learning', 'ai tools']),
       trackers: nextTrackers,
-      entries: fillAiAddedDates(backfillAiEntries(loaded.entries, nextTrackers)),
+      entries: fillAiDefaults(backfillAiEntries(loaded.entries, nextTrackers)),
     }
     // Record what the server holds, and at which version, so the first save can
     // tell "I changed this" apart from "they changed this" (see lib/sync.ts).

@@ -312,6 +312,7 @@ export default function CollectionsPage() {
           const patch: Entry['values'] = {}
           if (whatCol && r.what && !String(e.values[whatCol.key] ?? '').trim()) patch[whatCol.key] = r.what
           if (catCol && r.category && !String(e.values[catCol.key] ?? '').trim()) patch[catCol.key] = r.category
+          if (urlCol && r.url && !String(e.values[urlCol.key] ?? '').trim()) patch[urlCol.key] = r.url
           if (Object.keys(patch).length) { updateEntry(e.id, patch); filled++ }
         }
         toast.loading(`Looking up ${done}/${todo.length}… (${filled} filled)`, { id: tId })
@@ -1059,7 +1060,7 @@ function MobileEntryCards({ tracker, entries, statusCol, selectMode, selected, o
 // gets sorted without a round-trip to the toolbar. Mirrors StreamingLookup for watch-lists.
 function AiLookupButton({ name, url, categories, onFill }: {
   name: string; url: string; categories: string[]
-  onFill: (patch: { what?: string; category?: string }) => void
+  onFill: (patch: { what?: string; category?: string; url?: string }) => void
 }) {
   const cloud = useCloud()
   const [loading, setLoading] = useState(false)
@@ -1071,8 +1072,8 @@ function AiLookupButton({ name, url, categories, onFill }: {
       const r = await cloud.lookupAiTool(name.trim(), url.trim(), categories)
       if (r.error) { toast.error(r.error); return }
       if (r.ok) {
-        onFill({ what: r.what, category: r.category })
-        const got = [r.what && 'What it does', r.category && 'Category'].filter(Boolean)
+        onFill({ what: r.what, category: r.category, url: r.url })
+        const got = [r.what && 'What it does', r.category && 'Category', r.url && 'URL'].filter(Boolean)
         toast.success(got.length ? `Filled ${got.join(' & ')}` : 'Nothing found — add it by hand')
       }
     } finally { setLoading(false) }
@@ -1287,7 +1288,7 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
               name={String(base[titleCol.key] ?? '')}
               url={String(base['url'] ?? '')}
               categories={tracker.columns.find(c => c.key === 'category')?.options ?? []}
-              onFill={({ what, category }) => { if (what) set('what', what); if (category) set('category', category) }}
+              onFill={({ what, category, url }) => { if (what) set('what', what); if (category) set('category', category); if (url && !String(base['url'] ?? '').trim()) set('url', url) }}
             />
           )}
           {/* Filed in the wrong list? Move this entry to another tracker/collection — e.g. a film
