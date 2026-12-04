@@ -101,7 +101,7 @@ function collectionGroup(state: { collections: { id: string; name: string }[] },
 }
 
 export default function CollectionsPage() {
-  const { state, updateEntry, patchEntriesEach } = useStore()
+  const { state, updateEntry, patchEntriesEach, deleteEntries } = useStore()
   const cloud = useCloud()
   const isMobile = useIsMobile().isMobile
   const [bulkLookup, setBulkLookup] = useState(false)
@@ -359,8 +359,34 @@ export default function CollectionsPage() {
     // Dates: newest month first. Others: alphabetical.
     return [...m.entries()].sort((a, b) => groupCol.type === 'date' ? b[0].localeCompare(a[0]) : a[0].localeCompare(b[0]))
   })()
+  // Duplicate detection by title (case-insensitive). A row whose title appears more than once in the
+  // list gets an inline "dup" action: Merge (fold the whole group into the richest copy, filling
+  // blanks from the others, delete the rest) or Delete (just this row).
+  const titleOfRow = (e: Entry) => String(e.values[(tracker.columns.find(c => c.isTitle) ?? tracker.columns[0]).key] ?? '').trim()
+  const dupTitles = (() => {
+    const counts = new Map<string, number>()
+    for (const e of entries) { const t = titleOfRow(e).toLowerCase(); if (t) counts.set(t, (counts.get(t) ?? 0) + 1) }
+    return new Set([...counts].filter(([, n]) => n > 1).map(([t]) => t))
+  })()
+  const mergeDuplicatesOf = (title: string) => {
+    const group = entries.filter(e => titleOfRow(e).toLowerCase() === title.toLowerCase())
+    if (group.length < 2) return
+    const filledCount = (e: Entry) => tracker.columns.reduce((n, c) => n + (String(e.values[c.key] ?? '').trim() ? 1 : 0), 0)
+    const primary = [...group].sort((a, b) => filledCount(b) - filledCount(a))[0]
+    const merged: Entry['values'] = { ...primary.values }
+    for (const e of group) {
+      if (e === primary) continue
+      for (const c of tracker.columns) {
+        if (!String(merged[c.key] ?? '').trim() && String(e.values[c.key] ?? '').trim()) merged[c.key] = e.values[c.key]
+      }
+    }
+    updateEntry(primary.id, merged)
+    deleteEntries(group.filter(e => e !== primary).map(e => e.id))
+    toast.success(`Merged ${group.length} “${title}” into one`)
+  }
   const renderTableRow = (e: Entry) => {
     const vis = visibleColumns(tracker, e.values)
+    const isDup = dupTitles.has(titleOfRow(e).toLowerCase())
     return (
       <tr
         key={e.id}
@@ -388,6 +414,13 @@ export default function CollectionsPage() {
           return (
             <td key={c.key} className={cn('px-3 py-2', c.isTitle && 'font-medium')}>
               {hidden ? <span className="text-border">·</span> : flaggable ? <InlineFlag entryId={e.id} col={c} value={v} /> : <CellValue col={c} value={v} />}
+              {c.isTitle && isDup && (
+                <span className="ml-2 inline-flex items-center gap-1 align-middle rounded-sm border border-[hsl(8_60%_55%)] bg-[hsl(8_70%_55%)]/10 px-1 text-[10px] uppercase tracking-wide text-[hsl(8_60%_40%)]">
+                  dup
+                  <button onClick={ev => { ev.stopPropagation(); mergeDuplicatesOf(titleOfRow(e)) }} className="underline normal-case hover:opacity-80" title="Merge all copies into one">merge</button>
+                  <button onClick={ev => { ev.stopPropagation(); deleteEntries([e.id]) }} className="underline normal-case hover:opacity-80" title="Delete just this row">delete</button>
+                </span>
+              )}
             </td>
           )
         })}
