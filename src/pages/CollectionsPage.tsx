@@ -276,6 +276,43 @@ export default function CollectionsPage() {
     } finally { setBulkLookup(false) }
   }
 
+  // Bulk "what does it do + category" for the AI Tools list — fills the blank "What it does" and
+  // "Category" cells for every tool from its name/URL, via the ai-lookup Edge Function. Only blank
+  // cells are touched, so re-running just tops up new rows; it never overwrites what you've entered.
+  async function bulkAiLookup() {
+    if (!tracker || tracker.id !== 'trk_ai') return
+    const titleCol = tracker.columns.find(c => c.isTitle) ?? tracker.columns[0]
+    const whatCol = tracker.columns.find(c => c.key === 'what')
+    const catCol = tracker.columns.find(c => c.key === 'category')
+    const urlCol = tracker.columns.find(c => c.type === 'url' || c.key === 'url')
+    if (!whatCol && !catCol) { toast.error('This list has no “What it does” or “Category” column.'); return }
+    if (!cloud) { toast('Live lookup needs a signed-in account (it calls the AI backend).'); return }
+    const cats = catCol?.options ?? []
+    const needs = (e: Entry) => (!!whatCol && !String(e.values[whatCol.key] ?? '').trim()) || (!!catCol && !String(e.values[catCol.key] ?? '').trim())
+    const todo = entries.filter(e => String(e.values[titleCol.key] ?? '').trim() && needs(e))
+    if (!todo.length) { toast('Everything already has a description and category.'); return }
+    setBulkLookup(true)
+    let done = 0, filled = 0
+    const tId = toast.loading(`Looking up 0/${todo.length}…`)
+    try {
+      for (const e of todo) {
+        const name = String(e.values[titleCol.key] ?? '').trim()
+        const url = urlCol ? String(e.values[urlCol.key] ?? '').trim() : ''
+        const r = await cloud.lookupAiTool(name, url, cats)
+        done++
+        if (r.error) { toast.error(r.error, { id: tId }); break }
+        if (r.ok) {
+          const patch: Entry['values'] = {}
+          if (whatCol && r.what && !String(e.values[whatCol.key] ?? '').trim()) patch[whatCol.key] = r.what
+          if (catCol && r.category && !String(e.values[catCol.key] ?? '').trim()) patch[catCol.key] = r.category
+          if (Object.keys(patch).length) { updateEntry(e.id, patch); filled++ }
+        }
+        toast.loading(`Looking up ${done}/${todo.length}… (${filled} filled)`, { id: tId })
+      }
+      toast.success(`Done — filled ${filled} of ${todo.length}.`, { id: tId })
+    } finally { setBulkLookup(false) }
+  }
+
   // Backfill blank "Date watched" across the whole list: release + 3 months where a release date is
   // known, otherwise the entry's own added date. One update, never overwrites a date you've set.
   function fillWatchDates() {
@@ -450,8 +487,13 @@ export default function CollectionsPage() {
           {/* Suggestions work for any collection: watch-lists use TMDB, everything else (books,
               subscriptions, custom trackers) uses the LLM path. Shown on the Collections tab and on
               any watch-list; hidden on the free-form Notes/Ideas tabs where picks make no sense. */}
+          {tracker.id === 'trk_ai' && (
+            <Button size="sm" variant="outline" className="h-7" onClick={bulkAiLookup} disabled={bulkLookup} title="Reads each tool's name/site and fills blank 'What it does' + Category">
+              {bulkLookup ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}Fill from web
+            </Button>
+          )}
           {(topTab === 'collections' || isWatchTracker(tracker)) && (
-            <Button size="sm" variant="outline" className="h-7 border-[hsl(40_65%_55%)] text-[hsl(40_65%_35%)]" onClick={() => setSuggesting(true)} title="Personalised recommendations based on this list and what's already on it">
+            <Button size="sm" variant="outline" className="h-7 border-[hsl(40_65%_55%)] text-[hsl(40_65%_35%)]" onClick={() => setSuggesting(true)} title="Suggests popular tools NOT yet on your list — discovery, not filling in details">
               <Sparkles className="h-3.5 w-3.5 mr-1" />Suggest
             </Button>
           )}
@@ -961,6 +1003,39 @@ function MobileEntryCards({ tracker, entries, statusCol, selectMode, selected, o
 // Live "where to watch (US)" lookup — hits the movie-lookup Edge Function (TMDB) and shows the
 // film's current US streaming/rent/buy, with one click to save it into the tracker's streaming
 // column. Shown only on watch-list trackers (Movies, TV Shows…).
+// In-dialog "categorize this" button for the AI Tools list — reads the tool's name/URL via the
+// ai-lookup Edge Function and fills "What it does" + Category on the spot, so a newly added tool
+// gets sorted without a round-trip to the toolbar. Mirrors StreamingLookup for watch-lists.
+function AiLookupButton({ name, url, categories, onFill }: {
+  name: string; url: string; categories: string[]
+  onFill: (patch: { what?: string; category?: string }) => void
+}) {
+  const cloud = useCloud()
+  const [loading, setLoading] = useState(false)
+  async function run() {
+    if (!name.trim() && !url.trim()) { toast.error('Enter the name or URL first'); return }
+    if (!cloud) { toast('Live lookup needs a signed-in account (it calls the AI backend).'); return }
+    setLoading(true)
+    try {
+      const r = await cloud.lookupAiTool(name.trim(), url.trim(), categories)
+      if (r.error) { toast.error(r.error); return }
+      if (r.ok) {
+        onFill({ what: r.what, category: r.category })
+        const got = [r.what && 'What it does', r.category && 'Category'].filter(Boolean)
+        toast.success(got.length ? `Filled ${got.join(' & ')}` : 'Nothing found — add it by hand')
+      }
+    } finally { setLoading(false) }
+  }
+  return (
+    <div className="grid gap-1.5 border-t border-border pt-3">
+      <Button type="button" variant="outline" size="sm" onClick={run} disabled={loading} className="justify-self-start">
+        {loading ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}Look up what it does
+      </Button>
+      <p className="text-[11px] text-muted-foreground">Reads the tool’s site and fills “What it does” + Category.</p>
+    </div>
+  )
+}
+
 function StreamingLookup({ tracker, title, year, onFill }: {
   tracker: Tracker
   title: string
@@ -1150,6 +1225,14 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
                   }
                 }
               }}
+            />
+          )}
+          {tracker.id === 'trk_ai' && (
+            <AiLookupButton
+              name={String(base[titleCol.key] ?? '')}
+              url={String(base['url'] ?? '')}
+              categories={tracker.columns.find(c => c.key === 'category')?.options ?? []}
+              onFill={({ what, category }) => { if (what) set('what', what); if (category) set('category', category) }}
             />
           )}
           {/* Filed in the wrong list? Move this entry to another tracker/collection — e.g. a film

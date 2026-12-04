@@ -55,6 +55,13 @@ export interface TaskResearchResult {
   sources?: { title: string; url: string }[]
 }
 
+export interface AiLookupResult {
+  ok?: boolean
+  error?: string
+  what?: string
+  category?: string
+}
+
 export interface Cloud {
   profile: CloudProfile
   mode: 'real' | 'sample'
@@ -93,6 +100,9 @@ export interface Cloud {
   // search the live web and return a practical, actionable answer. Same ANTHROPIC_API_KEY secret as
   // generic suggestEntries. Returns { error } if the function isn't deployed / the key isn't set.
   researchTask: (payload: { query: string; title?: string; notes?: string }) => Promise<TaskResearchResult>
+  // Fill "what it does" + category for an AI Tools entry from its name/URL — calls the ai-lookup
+  // Edge Function (same ANTHROPIC_API_KEY). Returns { error } if not deployed / key not set.
+  lookupAiTool: (name: string, url: string, categories: string[]) => Promise<AiLookupResult>
   admin: {
     listUsers: () => Promise<AdminUser[]>
     invite: (u: { name: string; email: string; role: Role }) => Promise<string | null>
@@ -834,6 +844,11 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
       const { data, error } = await supabase!.functions.invoke('task-research', { body: payload })
       if (error) return { error: await readFnError(error) }
       return (data ?? { error: 'No response' }) as TaskResearchResult
+    },
+    lookupAiTool: async (name, url, categories) => {
+      const { data, error } = await supabase!.functions.invoke('ai-lookup', { body: { name, url, categories } })
+      if (error) return { error: await readFnError(error) }
+      return (data ?? { error: 'No response' }) as AiLookupResult
     },
     admin: {
       async listUsers() {
