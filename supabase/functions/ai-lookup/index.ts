@@ -23,6 +23,23 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
 }
 
+// A string that's already a web address (full URL or a bare domain like "make.com") → normalised URL.
+function asUrl(s: string): string {
+  const t = (s ?? '').trim()
+  if (!t) return ''
+  if (/^https?:\/\//i.test(t)) return t
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t)) return `https://${t}`
+  return ''
+}
+// Confirm a URL actually loads (follow redirects) and return the final real address, else ''.
+async function resolvesTo(u: string): Promise<string> {
+  if (!u) return ''
+  try {
+    const r = await fetch(u, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(8000) })
+    return r.status < 400 ? (r.url || u) : ''
+  } catch { return '' }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (!ANTHROPIC_KEY) {
@@ -73,13 +90,19 @@ If genuinely none fit, use the closest. Never invent a category outside the list
   try { parsed = JSON.parse(m[0]) } catch { return json({ ok: false, error: 'Could not read the lookup result — try again.' }, 200) }
 
   const what = String(parsed.what ?? '').trim().slice(0, 300)
-  let url2 = String(parsed.url ?? '').trim().slice(0, 300)
-  if (url2 && !/^https?:\/\//i.test(url2)) url2 = `https://${url2}`
+  // URL: prefer an address the user already gave (name/url is itself a link) over the model's guess,
+  // then VERIFY it actually loads and keep the final real address. Falls back to the model's URL,
+  // also verified. Blank if nothing resolves — better empty than a dead/wrong link.
+  let modelUrl = String(parsed.url ?? '').trim().slice(0, 300)
+  if (modelUrl && !/^https?:\/\//i.test(modelUrl)) modelUrl = `https://${modelUrl}`
+  const given = asUrl(url) || asUrl(name)
+  let finalUrl = await resolvesTo(given)
+  if (!finalUrl && modelUrl && modelUrl !== given) finalUrl = await resolvesTo(modelUrl)
   let category = String(parsed.category ?? '').trim()
   // Snap to the exact option text (case-insensitive) when a list was supplied; blank if no match.
   if (categories.length) {
     const hit = categories.find(c => c.toLowerCase() === category.toLowerCase())
     category = hit ?? ''
   }
-  return json({ ok: true, what, category, url: url2 })
+  return json({ ok: true, what, category, url: finalUrl })
 })

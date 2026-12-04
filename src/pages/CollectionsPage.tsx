@@ -295,9 +295,9 @@ export default function CollectionsPage() {
     if (!whatCol && !catCol) { toast.error('This list has no “What it does” or “Category” column.'); return }
     if (!cloud) { toast('Live lookup needs a signed-in account (it calls the AI backend).'); return }
     const cats = catCol?.options ?? []
-    const needs = (e: Entry) => (!!whatCol && !String(e.values[whatCol.key] ?? '').trim()) || (!!catCol && !String(e.values[catCol.key] ?? '').trim())
+    const needs = (e: Entry) => (!!whatCol && !String(e.values[whatCol.key] ?? '').trim()) || (!!catCol && !String(e.values[catCol.key] ?? '').trim()) || (!!urlCol && !String(e.values[urlCol.key] ?? '').trim())
     const todo = entries.filter(e => String(e.values[titleCol.key] ?? '').trim() && needs(e))
-    if (!todo.length) { toast('Everything already has a description and category.'); return }
+    if (!todo.length) { toast('Everything already has a description, category and URL.'); return }
     setBulkLookup(true)
     let done = 0, filled = 0
     const tId = toast.loading(`Looking up 0/${todo.length}…`)
