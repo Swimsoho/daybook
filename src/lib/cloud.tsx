@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
 import { supabase } from './supabase'
-import { AdminUser, AppState, Role, Task, Tracker, TrackerColumn, daysSince } from './model'
+import { AdminUser, AppState, Entry, Role, Task, Tracker, TrackerColumn, daysSince } from './model'
 import { mergeStates, saveWorkspaceState } from './sync'
 import { emptyState, seedState } from './seed'
 import { migrateProjectMembers } from './projects'
@@ -310,6 +310,16 @@ function backfillByName<T extends { name: string }>(existing: T[] | undefined, s
   return missing.length ? [...list, ...missing] : list
 }
 
+// The AI Tools tracker ships with a starter list of the user's tools (seed.ts). backfillByName
+// adds the empty tracker to existing accounts; this adds its rows once, only when the tracker is
+// present and has no AI rows yet. Only ever appends — never touches the user's other entries.
+function backfillAiEntries(entries: Entry[] | undefined, trackers: Tracker[]): Entry[] {
+  const list = entries ?? []
+  if (!trackers.some(t => t.id === 'trk_ai')) return list
+  if (list.some(e => e.trackerId === 'trk_ai')) return list
+  return [...list, ...seedState().entries.filter(e => e.trackerId === 'trk_ai')]
+}
+
 // Every top-level array on AppState. A saved (or server-mutated, e.g. shared-link) blob that is
 // missing any one of these — or has it as a non-array — would make the first `state.<field>.filter(…)`
 // on load throw "Cannot read properties of undefined (reading 'filter')" and white-screen the whole
@@ -492,6 +502,7 @@ async function loadOrSeedState(ws: WorkspaceRow, ownerName: string): Promise<App
       migratedProjects = m.projects
       migratedTasks = m.tasks
     }
+    const nextTrackers = normalizeWatchTrackers(augmentStandardTrackers(backfillByName(loaded.trackers, seedState().trackers, ['notes', 'ideas', 'dates to remember', 'exercise', 'learning', 'ai tools'])))
     const normalised: AppState = {
       ...loaded,
       tasks: migratedTasks,
@@ -532,8 +543,9 @@ async function loadOrSeedState(ws: WorkspaceRow, ownerName: string): Promise<App
       // "n:"/"note:"/"i:"/"idea:" capture prefixes would silently do nothing (no tracker to
       // find by name) even though the code fully supports them. Backfill each by name only if
       // it's actually missing — never touches anything the person's already renamed/added.
-      collections: backfillByName(loaded.collections, seedState().collections, ['notes', 'ideas', 'dates', 'health', 'learning']),
-      trackers: normalizeWatchTrackers(augmentStandardTrackers(backfillByName(loaded.trackers, seedState().trackers, ['notes', 'ideas', 'dates to remember', 'exercise', 'learning']))),
+      collections: backfillByName(loaded.collections, seedState().collections, ['notes', 'ideas', 'dates', 'health', 'learning', 'ai tools']),
+      trackers: nextTrackers,
+      entries: backfillAiEntries(loaded.entries, nextTrackers),
     }
     // Record what the server holds, and at which version, so the first save can
     // tell "I changed this" apart from "they changed this" (see lib/sync.ts).
