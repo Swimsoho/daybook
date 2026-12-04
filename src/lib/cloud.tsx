@@ -330,6 +330,20 @@ function backfillAiEntries(entries: Entry[] | undefined, trackers: Tracker[]): E
   return [...list, ...seedState().entries.filter(e => e.trackerId === 'trk_ai')]
 }
 
+// Populate the AI Tools "Date added" cell from each entry's own created date, once. Lets the list
+// sort and group by month/year added without the user backfilling 200-odd rows by hand.
+function fillAiAddedDates(entries: Entry[]): Entry[] {
+  let changed = false
+  const out = entries.map(e => {
+    if (e.trackerId === 'trk_ai' && !String(e.values['added'] ?? '').trim()) {
+      changed = true
+      return { ...e, values: { ...e.values, added: (e.created || '').slice(0, 10) } }
+    }
+    return e
+  })
+  return changed ? out : entries
+}
+
 // Every top-level array on AppState. A saved (or server-mutated, e.g. shared-link) blob that is
 // missing any one of these — or has it as a non-array — would make the first `state.<field>.filter(…)`
 // on load throw "Cannot read properties of undefined (reading 'filter')" and white-screen the whole
@@ -372,13 +386,17 @@ function augmentStandardTrackers(trackers: Tracker[]): Tracker[] {
       }
       return { ...t, columns }
     }
-    if (name === 'ai tools' && !t.columns.some(c => c.key === 'rating')) {
-      // Rating shipped after the AI Tools tracker was first seeded — add it once (after List) so
-      // existing accounts can sort by best. Only adds; never touches the user's other columns.
-      const ratingCol: TrackerColumn = { key: 'rating', name: 'Rating', type: 'rating' }
-      const li = t.columns.findIndex(c => c.key === 'list')
-      const columns = li >= 0 ? [...t.columns.slice(0, li + 1), ratingCol, ...t.columns.slice(li + 1)] : [...t.columns, ratingCol]
-      return { ...t, columns }
+    if (name === 'ai tools') {
+      // Rating + Date added shipped after the AI Tools tracker was first seeded — add each once if
+      // missing (sort by best; sort/group by month added). Only adds; never touches other columns.
+      const insertAfter = (cols: TrackerColumn[], afterKey: string, col: TrackerColumn) => {
+        const i = cols.findIndex(c => c.key === afterKey)
+        return i >= 0 ? [...cols.slice(0, i + 1), col, ...cols.slice(i + 1)] : [...cols, col]
+      }
+      let columns = t.columns
+      if (!columns.some(c => c.key === 'added')) columns = insertAfter(columns, 'list', { key: 'added', name: 'Date added', type: 'date' })
+      if (!columns.some(c => c.key === 'rating')) columns = insertAfter(columns, 'added', { key: 'rating', name: 'Rating', type: 'rating' })
+      return columns === t.columns ? t : { ...t, columns }
     }
     return t
   })
@@ -563,7 +581,7 @@ async function loadOrSeedState(ws: WorkspaceRow, ownerName: string): Promise<App
       // it's actually missing — never touches anything the person's already renamed/added.
       collections: backfillByName(loaded.collections, seedState().collections, ['notes', 'ideas', 'dates', 'health', 'learning', 'ai tools']),
       trackers: nextTrackers,
-      entries: backfillAiEntries(loaded.entries, nextTrackers),
+      entries: fillAiAddedDates(backfillAiEntries(loaded.entries, nextTrackers)),
     }
     // Record what the server holds, and at which version, so the first save can
     // tell "I changed this" apart from "they changed this" (see lib/sync.ts).

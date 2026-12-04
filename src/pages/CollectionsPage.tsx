@@ -83,6 +83,13 @@ function titleOf(trk: Tracker, e: Entry): string {
 // tracker. Matched by name rather than a hardcoded id so it still works if either seeded
 // collection is ever recreated. Anything that isn't Notes or Ideas is a plain "collection."
 type TopTab = 'collections' | 'notes' | 'ideas' | 'dates'
+// "2026-12" → "December 2026", for date-column group headers.
+function monthLabel(ym: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym)
+  if (!m) return ym
+  return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+}
+
 function collectionGroup(state: { collections: { id: string; name: string }[] }, collectionId: string | undefined): TopTab {
   const name = state.collections.find(c => c.id === collectionId)?.name.trim().toLowerCase()
   if (name === 'notes') return 'notes'
@@ -337,15 +344,20 @@ export default function CollectionsPage() {
   // Group the table rows by a chosen select/status column (e.g. Category, List). Plain compute (not
   // a hook) so it sits safely after the early return; 200-odd rows regroup instantly each render.
   const groupCol = groupBy ? tracker.columns.find(c => c.key === groupBy) ?? null : null
-  const groupableCols = tracker.columns.filter(c => c.type === 'select' || c.type === 'status')
+  const groupableCols = tracker.columns.filter(c => c.type === 'select' || c.type === 'status' || c.type === 'date')
+  // Date columns group by month (YYYY-MM); everything else by the raw value.
+  const groupKey = (c: TrackerColumn, v: unknown) => c.type === 'date'
+    ? (String(v ?? '').slice(0, 7) || 'No date')
+    : (String(v ?? '').trim() || '— none —')
   const groupedRows: [string, Entry[]][] | null = (() => {
     if (!groupCol) return null
     const m = new Map<string, Entry[]>()
     for (const e of displayEntries) {
-      const k = String(e.values[groupCol.key] ?? '').trim() || '— none —'
+      const k = groupKey(groupCol, e.values[groupCol.key])
       const arr = m.get(k); if (arr) arr.push(e); else m.set(k, [e])
     }
-    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    // Dates: newest month first. Others: alphabetical.
+    return [...m.entries()].sort((a, b) => groupCol.type === 'date' ? b[0].localeCompare(a[0]) : a[0].localeCompare(b[0]))
   })()
   const renderTableRow = (e: Entry) => {
     const vis = visibleColumns(tracker, e.values)
@@ -652,7 +664,7 @@ export default function CollectionsPage() {
                     <React.Fragment key={label}>
                       <tr className="bg-muted/50 border-y border-border">
                         <td colSpan={tracker.columns.length + (selectMode ? 1 : 0)} className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                          {groupCol!.name}: {label} <span className="font-normal normal-case tabular">({rows.length})</span>
+                          {groupCol!.name}: {groupCol!.type === 'date' ? monthLabel(label) : label} <span className="font-normal normal-case tabular">({rows.length})</span>
                         </td>
                       </tr>
                       {rows.map(renderTableRow)}
@@ -930,6 +942,12 @@ function CellValue({ col, value, small }: { col: TrackerColumn; value: Entry['va
     case 'status':
     case 'select':
       return <span className={cn('inline-block border border-border rounded-sm px-1.5 py-px bg-background', small ? 'text-[10.5px]' : 'text-[11.5px]')}>{String(value)}</span>
+    case 'url': {
+      const u = String(value).trim()
+      const href = /^https?:\/\//i.test(u) ? u : `https://${u}`
+      // stopPropagation so clicking the link opens the site rather than the row's edit dialog.
+      return <a href={href} target="_blank" rel="noopener noreferrer" onClick={ev => ev.stopPropagation()} className={cn('text-[hsl(210_70%_45%)] underline underline-offset-2 hover:opacity-80 break-all', small && 'text-[11px]')}>{u.replace(/^https?:\/\//i, '')}</a>
+    }
     default: return <span className={cn(small && 'text-[11px]')}>{String(value)}</span>
   }
 }
@@ -1162,6 +1180,10 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
   if (!entry && watchedCol && base[watchedCol.key] === undefined) {
     base[watchedCol.key] = watchedEstimate(base) ?? today()
   }
+  // A "Date added" column (AI Tools) defaults to today for a new entry, so sort/group-by-month works
+  // without the user filling it in. Fully editable below.
+  const addedCol = tracker.columns.find(c => c.key === 'added' && c.type === 'date')
+  if (!entry && addedCol && base[addedCol.key] === undefined) base[addedCol.key] = today()
   const vis = visibleColumns(tracker, base)
   const set = (k: string, v: Entry['values'][string]) => { setForm(f => ({ ...f, [k]: v })); if (dupWarn) setDupWarn(false) }
   const titleCol = tracker.columns.find(c => c.isTitle) ?? tracker.columns[0]

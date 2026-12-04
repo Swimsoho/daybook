@@ -228,6 +228,7 @@ export function seedState(): AppState {
           { key: 'what', name: 'What it does', type: 'longtext' },
           { key: 'url', name: 'URL', type: 'url' },
           { key: 'list', name: 'List', type: 'select', options: ['A – existing', 'B – new'] },
+          { key: 'added', name: 'Date added', type: 'date' },
           { key: 'rating', name: 'Rating', type: 'rating' },
           { key: 'notes', name: 'Notes', type: 'longtext' },
         ],
