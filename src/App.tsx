@@ -264,7 +264,7 @@ function Shell({ impersonation, onImpersonate, cloud }: { impersonation?: Impers
   }
 
   return (
-    <div ref={scaleRef} className="min-h-screen flex flex-col">
+    <div ref={scaleRef} className="min-h-screen md:h-screen flex flex-col md:overflow-hidden">
       {!cloud && <DemoModeBanner />}
       {/* Impersonation banner — powerful but never invisible */}
       {impersonation && (
@@ -312,8 +312,9 @@ function Shell({ impersonation, onImpersonate, cloud }: { impersonation?: Impers
         />
       </aside>
 
-      {/* Main */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      {/* Main — on desktop this is the scroll container (the shell is locked to viewport height),
+          so the sidebar stays fixed while only the content scrolls. Mobile keeps normal page scroll. */}
+      <div className="flex-1 min-w-0 flex flex-col md:min-h-0 md:overflow-y-auto">
         {/* Top bar — a thin primary-colored rule along the top edge gives every page a small
             "masthead" moment, in keeping with the more editorial/executive visual direction. */}
         <header className="sticky top-0 z-20 border-b border-border bg-[hsl(var(--background)_/_0.92)] backdrop-blur px-4 md:px-6 py-3 flex flex-col gap-3 md:flex-row md:items-center md:gap-4 relative before:absolute before:inset-x-0 before:top-0 before:h-[2.5px] before:bg-primary">
