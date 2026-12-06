@@ -63,7 +63,7 @@ const SETTINGS_CATS = [
   { id: 'tasks', label: 'Tasks' },
   { id: 'contacts', label: 'Contacts' },
   { id: 'collections', label: 'Notes & Collections' },
-  { id: 'channels', label: 'Notifications' },
+  { id: 'channels', label: 'Integrations' },
   { id: 'features', label: 'Features & account' },
 ] as const
 const SettingsCatCtx = React.createContext<string>('appearance')
