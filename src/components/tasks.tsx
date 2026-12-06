@@ -79,6 +79,34 @@ function parseEmail(raw: string): { title: string; notes: string } {
   return { title, notes }
 }
 
+// Spot the emails that are really a bill/receipt and pull out what a Subscriptions row needs. Returns
+// null when it doesn't look like one, so the dialog only offers "log as subscription" when it fits.
+// Renewal date is only filled from an unambiguous written date (avoids guessing DD/MM vs MM/DD).
+const MONTHS_RE = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec'
+function monthNum(m: string) { return ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m.slice(0,3).toLowerCase()) }
+export function detectSubscription(raw: string): { service: string; cost: number | ''; renewal: string } | null {
+  const text = raw.replace(/\r\n/g, '\n')
+  if (!/receipt|invoice|subscription|your plan|renew|renewal|billed|been charged|auto[- ]?renew|next (billing|payment)|payment (received|of|confirmation)/i.test(text)) return null
+  // Service: sender display name, else the domain's main word, else the subject's first words.
+  const from = text.match(/^from:\s*(.+)$/im)?.[1]?.trim() ?? ''
+  const subject = text.match(/^subject:\s*(.+)$/im)?.[1]?.trim() ?? ''
+  let service = from.match(/^"?([^"<]+?)"?\s*<|^([^<@]+?)\s*$/)?.[1]?.trim() || ''
+  if (!service) { const dom = from.match(/@([\w.-]+)/)?.[1]; if (dom) service = dom.replace(/\.(com|net|org|io|co|ai|app)(\.\w+)?$/i, '').split('.').pop()!.replace(/^\w/, c => c.toUpperCase()) }
+  if (!service) service = subject.split(/[-–—:|]/)[0].trim().slice(0, 40)
+  // Cost: first money amount (symbol-led, or a number before /mo etc.).
+  const m = text.match(/(?:[$£€]|USD|GBP|EUR)\s?(\d[\d,]*(?:\.\d{2})?)/i) || text.match(/(\d[\d,]*(?:\.\d{2}))\s?(?:\/|per\s)?\s?(?:mo|month|yr|year)\b/i)
+  const cost = m ? Number(m[1].replace(/,/g, '')) : ''
+  // Renewal: only an unambiguous written date near a renewal/billing cue.
+  let renewal = ''
+  const dm = text.match(new RegExp(`(?:renew\\w*|next (?:billing|payment)|charged again|expires?)[^\\n]{0,40}?(\\d{4}-\\d{2}-\\d{2}|(?:${MONTHS_RE})[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4})`, 'i'))
+  if (dm) {
+    const d = dm[1]
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) renewal = d
+    else { const p = d.match(new RegExp(`(${MONTHS_RE})[a-z]*\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})`, 'i')); if (p) renewal = `${p[3]}-${String(monthNum(p[1]) + 1).padStart(2,'0')}-${String(+p[2]).padStart(2,'0')}` }
+  }
+  return { service: service || 'Subscription', cost, renewal }
+}
+
 // ---------- Quick add — one line, Enter, done. Usable on any screen ----------
 
 export function QuickAdd({ areaId: fixedAreaId, due, projectId: fixedProjectId, placeholder, collapsible }: { areaId?: string; due?: string; projectId?: string; placeholder?: string; collapsible?: boolean }) {
@@ -203,18 +231,28 @@ export function QuickAdd({ areaId: fixedAreaId, due, projectId: fixedProjectId, 
 
 // Create a task from an email — paste it, drop/upload an .eml file, review, and file it.
 export function NewFromEmailDialog({ open, onClose, areaId, projectId }: { open: boolean; onClose: () => void; areaId?: string; projectId?: string }) {
-  const { addTask } = useStore()
+  const { addTask, addEntry } = useStore()
   const [raw, setRaw] = useState('')
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
   const [parsed, setParsed] = useState(false)
   const [drag, setDrag] = useState(false)
+  // Subscription side: `sub` is non-null when the email looks like a bill; `mode` is which record
+  // the user is about to create. Fields are editable so a wrong guess is a quick fix, not a blocker.
+  const [sub, setSub] = useState<ReturnType<typeof detectSubscription>>(null)
+  const [mode, setMode] = useState<'task' | 'sub'>('task')
+  const [subService, setSubService] = useState('')
+  const [subCost, setSubCost] = useState('')
+  const [subRenewal, setSubRenewal] = useState('')
 
-  function reset() { setRaw(''); setTitle(''); setNotes(''); setParsed(false) }
+  function reset() { setRaw(''); setTitle(''); setNotes(''); setParsed(false); setSub(null); setMode('task') }
   function ingest(text: string) {
     if (!text.trim()) { toast('Paste the email text first, or drop an .eml file'); return }
     const r = parseEmail(text)
     setTitle(r.title); setNotes(r.notes); setParsed(true)
+    const s = detectSubscription(text)
+    setSub(s)
+    if (s) { setSubService(s.service); setSubCost(s.cost === '' ? '' : String(s.cost)); setSubRenewal(s.renewal) }
   }
   async function onFiles(files?: FileList | null) {
     const f = files?.[0]
@@ -223,6 +261,20 @@ export function NewFromEmailDialog({ open, onClose, areaId, projectId }: { open:
     try { ingest(await f.text()) } catch { toast.error('Could not read that file') }
   }
   function create() {
+    if (mode === 'sub') {
+      const service = subService.trim()
+      if (!service) { toast.error('Give the subscription a name'); return }
+      const note = notes.trim().slice(0, 500)
+      addEntry('trk_subs', {
+        service,
+        cost: subCost.trim() ? Number(subCost) || subCost.trim() : '',
+        renewal: subRenewal.trim(),
+        status: 'Active',
+        ...(note ? { notes: note } : {}),
+      })
+      toast.success(`Logged ${service} to Subscriptions`)
+      reset(); onClose(); return
+    }
     const t = title.trim()
     if (!t) { toast.error('Give the task a title'); return }
     addTask({ title: t, notes: notes.trim() || undefined, areaId, projectId, priority: 'P2', status: 'next', type: 'todo', source: 'manual' })
@@ -257,20 +309,51 @@ export function NewFromEmailDialog({ open, onClose, areaId, projectId }: { open:
           </div>
         ) : (
           <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label className="text-[12px] font-semibold text-foreground/80">Task title</Label>
-              <Input value={title} onChange={e => setTitle(e.target.value)} className="h-9" />
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-[12px] font-semibold text-foreground/80">Notes</Label>
-              <Textarea rows={6} value={notes} onChange={e => setNotes(e.target.value)} className="text-[12.5px] bg-card" />
-            </div>
+            {sub && (
+              <div className="rounded-md border border-[hsl(152_30%_70%)] bg-[hsl(152_35%_96%)] p-2.5 grid gap-2">
+                <p className="text-[12px] text-[hsl(152_30%_28%)]">This looks like a bill or receipt. Log it to your <b>Subscriptions</b> list instead of making a task?</p>
+                <div className="flex border border-border rounded-sm overflow-hidden text-[11.5px] w-fit bg-card">
+                  <button type="button" onClick={() => setMode('task')} className={cn('px-3 py-1', mode === 'task' ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>Make a task</button>
+                  <button type="button" onClick={() => setMode('sub')} className={cn('px-3 py-1 border-l border-border', mode === 'sub' ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>Log subscription</button>
+                </div>
+              </div>
+            )}
+            {mode === 'sub' ? (
+              <>
+                <div className="grid gap-1.5">
+                  <Label className="text-[12px] font-semibold text-foreground/80">Service</Label>
+                  <Input value={subService} onChange={e => setSubService(e.target.value)} className="h-9" placeholder="e.g. Netflix" />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-1.5">
+                    <Label className="text-[12px] font-semibold text-foreground/80">Cost</Label>
+                    <Input value={subCost} onChange={e => setSubCost(e.target.value)} className="h-9" placeholder="e.g. 10.99" inputMode="decimal" />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label className="text-[12px] font-semibold text-foreground/80">Renews on</Label>
+                    <Input type="date" value={subRenewal} onChange={e => setSubRenewal(e.target.value)} className="h-9" />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">The email’s sender and body are kept as the entry’s notes.</p>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-1.5">
+                  <Label className="text-[12px] font-semibold text-foreground/80">Task title</Label>
+                  <Input value={title} onChange={e => setTitle(e.target.value)} className="h-9" />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-[12px] font-semibold text-foreground/80">Notes</Label>
+                  <Textarea rows={6} value={notes} onChange={e => setNotes(e.target.value)} className="text-[12.5px] bg-card" />
+                </div>
+              </>
+            )}
           </div>
         )}
         <DialogFooter>
           {parsed && <Button variant="ghost" onClick={reset} className="mr-auto">Start over</Button>}
           <Button variant="ghost" onClick={() => { reset(); onClose() }}>Cancel</Button>
-          {parsed && <Button onClick={create}>Create task</Button>}
+          {parsed && <Button onClick={create}>{mode === 'sub' ? 'Log subscription' : 'Create task'}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

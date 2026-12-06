@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useStore } from '@/lib/store'
 import { ClearFiltersButton, EmptyNote } from '@/components/bits'
+import { ExportMenu } from '@/components/ExportMenu'
 
 export default function HistoryPage() {
   const { state } = useStore()
@@ -26,7 +27,14 @@ export default function HistoryPage() {
           </SelectContent>
         </Select>
         <ClearFiltersButton active={!!search || entity !== 'all'} onClear={() => { setSearch(''); setEntity('all') }} />
-        <p className="text-[11.5px] text-muted-foreground ml-auto">Every create, edit, status change, call and archive — timestamped, per user. Nothing is ever silently lost.</p>
+        <ExportMenu className="h-8 ml-auto" getData={() => ({
+          title: 'History',
+          subtitle: entity === 'all' ? undefined : `Record type: ${entity}`,
+          headers: ['When', 'User', 'Action', 'Record', 'Detail'],
+          rows: events.map(a => [a.ts.replace('T', ' · '), a.user, a.action, a.entity, a.detail]),
+          filenameBase: 'daybook-history',
+        })} />
+        <p className="text-[11.5px] text-muted-foreground">Every create, edit, status change, call and archive — timestamped, per user. Nothing is ever silently lost.</p>
       </div>
       <section className="border border-border bg-card shadow-sm rounded-lg">
         {events.length === 0 && <EmptyNote>No matching events.</EmptyNote>}

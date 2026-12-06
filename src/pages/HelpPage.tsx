@@ -27,7 +27,7 @@ const TOPICS: Topic[] = [
         <p>You can also capture from outside the app:</p>
         <ul>
           <li><b>Telegram / Slack / SMS:</b> message your connected bot and it lands in your Inbox like any capture. Set these up in Settings → Telegram &amp; Slack.</li>
-          <li><b>From an email:</b> on the Tasks page, “From email” lets you paste, drag in, or upload an email (.eml) and turn it into a task.</li>
+          <li><b>From an email:</b> on the Tasks page, “From email” lets you paste, drag in, or upload an email (.eml). It becomes a task — or, when the email looks like a bill or receipt, you can log it straight to your <b>Subscriptions</b> list (it pulls out the service, cost and renewal date for you to confirm).</li>
         </ul>
         <p>Shortcuts you can type into any capture channel: <code>t:</code> task, <code>c:</code> call, <code>i:</code> / <code>idea:</code> idea, <code>n:</code> / <code>note:</code> note, <code>contact: Name</code> to add a person, <code>add X to my movies list</code> to file into a tracker.</p>
       </>

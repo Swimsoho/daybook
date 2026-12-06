@@ -5,6 +5,7 @@ import { Task, fmtDate, today } from '@/lib/model'
 import { isOverdue, openTasks, useStore } from '@/lib/store'
 import { TaskDetail, TaskDialog, QuickAdd } from '@/components/tasks'
 import { EmptyNote, PriorityChip } from '@/components/bits'
+import { ExportMenu } from '@/components/ExportMenu'
 
 // The in-app calendar (Phase 1). Shows your own Daybook data — open tasks on their due date and
 // every "Dates to Remember" entry (birthdays/anniversaries repeat each year) — in a month grid or
@@ -152,7 +153,17 @@ export default function CalendarPage() {
           <button onClick={goToday} className="h-8 px-2.5 text-[12px] border border-border rounded-sm hover:bg-accent">Today</button>
         </div>
         <h2 className="font-display text-[18px] font-semibold tracking-tight ml-1">{MONTHS[cursor.m]} {cursor.y}</h2>
-        <div className="ml-auto flex border border-border rounded-sm overflow-hidden text-[12px]">
+        <ExportMenu className="h-8 ml-auto" label="Export agenda" getData={() => ({
+          title: 'Calendar — next 60 days',
+          subtitle: 'Dated tasks and Dates to Remember',
+          headers: ['Date', 'Type', 'Title', 'Area / detail', 'Priority'],
+          rows: agenda.flatMap(day => [
+            ...day.dates.map(d => [fmtDate(day.iso), d.type + (d.recurring ? ' (yearly)' : ''), d.name, 'Date to remember', '']),
+            ...day.tasks.map(t => [fmtDate(day.iso), 'Task', t.title, state.areas.find(a => a.id === t.areaId)?.name ?? '', t.priority]),
+          ]),
+          filenameBase: 'daybook-calendar',
+        })} />
+        <div className="flex border border-border rounded-sm overflow-hidden text-[12px]">
           <button onClick={() => setView('month')} className={cn('px-2.5 py-1', view === 'month' ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-accent')}>Month</button>
           <button onClick={() => setView('day')} className={cn('px-2.5 py-1 border-l border-border', view === 'day' ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-accent')}>Day</button>
           <button onClick={() => setView('agenda')} className={cn('px-2.5 py-1 border-l border-border', view === 'agenda' ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-accent')}>Agenda</button>
@@ -336,7 +347,7 @@ export default function CalendarPage() {
       )}
 
       <p className="text-[11px] text-muted-foreground">
-        Showing your Daybook tasks (by due date) and Dates to Remember. Connecting Google / Microsoft 365 / Yahoo / iCloud for two-way sync is coming as a later phase.
+        Showing your Daybook tasks (by due date) and Dates to Remember. To see these in Google / Microsoft 365 / Apple Calendar, turn on <b>Calendar sync</b> in Settings — it gives you a private feed link your calendar keeps up to date automatically.
       </p>
 
       <TaskDetail task={openTask} onClose={() => setOpenTask(null)} onEdit={t => setEditTask(t)} />

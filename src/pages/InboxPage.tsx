@@ -8,6 +8,7 @@ import { Source, fmtDate } from '@/lib/model'
 import { actionUsage, areaUsage, categoriesForArea, categoryUsage, trackerUsage, useStore, withPopularFirst } from '@/lib/store'
 import { useSpeech } from '@/hooks/useSpeech'
 import { EmptyNote, PriorityChip, SectionTitle } from '@/components/bits'
+import { ExportMenu } from '@/components/ExportMenu'
 
 const SOURCE_ICON: Record<Source, React.ReactNode> = {
   whatsapp: <MessageCircle className="h-3.5 w-3.5 text-[hsl(152_35%_35%)]" />,
@@ -58,7 +59,22 @@ export default function InboxPage() {
         <section className="border border-border bg-card shadow-sm rounded-lg rise-in">
           <div className="px-4 pt-3.5 pb-1 flex items-baseline justify-between">
             <SectionTitle className="mb-0">One inbox, cleared lightly</SectionTitle>
-            <span className="text-[11px] text-muted-foreground">{pending.length} to confirm</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-muted-foreground">{pending.length} to confirm</span>
+              <ExportMenu className="h-7" getData={() => ({
+                title: 'Inbox — to confirm',
+                headers: ['Source', 'Captured', 'Proposed title', 'Filed as'],
+                rows: pending.map(c => [
+                  c.source,
+                  c.text,
+                  c.proposal.title ?? '',
+                  c.proposal.kind === 'entry'
+                    ? (state.trackers.find(t => t.id === c.proposal.trackerId)?.name ?? 'Collection')
+                    : c.proposal.kind === 'contact' ? 'New contact' : 'Task',
+                ]),
+                filenameBase: 'daybook-inbox',
+              })} />
+            </div>
           </div>
           {pending.length === 0 && <EmptyNote>Inbox zero. Triage is a two-minute glance, not a chore.</EmptyNote>}
           {pending.map(c => {
