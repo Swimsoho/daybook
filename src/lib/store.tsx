@@ -163,6 +163,10 @@ export interface Store {
   sortActionsByName: () => void
   addProject: (p: Partial<AppState['projects'][0]> & { name: string; areaId: string }) => AppState['projects'][0]
   updateProject: (id: string, patch: Partial<AppState['projects'][0]>) => void
+  // Per-project brainstorm: add an idea, remove one, or promote one into a task on that project.
+  addProjectIdea: (projectId: string, text: string) => void
+  deleteProjectIdea: (projectId: string, ideaId: string) => void
+  convertProjectIdeaToTask: (projectId: string, ideaId: string) => Task | undefined
   // Project-scoped team (v118). A project's users are set up under the project itself, kept separate
   // from the global People/contacts list. addProjectMember appends one to project.members and
   // returns it; removeProjectMember drops it and cleans up any task assignment / ownership it held.
@@ -1037,6 +1041,34 @@ export function StoreProvider({ children, initial, onChange, fetchLatest, userNa
       },
       updateProject(id, patch) {
         withAudit(s => ({ ...s, projects: s.projects.map(pr => pr.id === id ? { ...pr, ...patch, lastActivity: today() } : pr) }), auditEvent('updated', 'project', id, Object.keys(patch).join(', ') + ' changed'))
+      },
+      addProjectIdea(projectId, text) {
+        const t = text.trim()
+        if (!t) return
+        const idea = { id: uid('idea'), text: t, created: today() }
+        withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: [...(p.ideas ?? []), idea], lastActivity: today() } : p) }), auditEvent('created', 'project-idea', projectId, `idea: ${t}`))
+      },
+      deleteProjectIdea(projectId, ideaId) {
+        withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).filter(i => i.id !== ideaId) } : p) }), auditEvent('deleted', 'project-idea', projectId, 'removed idea'))
+      },
+      convertProjectIdeaToTask(projectId, ideaId) {
+        const proj = state.projects.find(p => p.id === projectId)
+        const idea = proj?.ideas?.find(i => i.id === ideaId)
+        if (!proj || !idea) return undefined
+        // Create the task on this project, then drop the idea — one promotion, both in the audit log.
+        const task: Task = {
+          id: uid('t'), title: idea.text, type: 'todo', areaId: proj.areaId, projectId,
+          categoryIds: [], priority: 'P2', status: 'next', source: 'manual', created: today(),
+        }
+        withAudit(
+          s => ({
+            ...s,
+            tasks: [...s.tasks, task],
+            projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).filter(i => i.id !== ideaId), lastActivity: today() } : p),
+          }),
+          auditEvent('created', 'task', task.id, `${task.title} (from idea)`),
+        )
+        return task
       },
       addProjectMember(projectId, m) {
         const member: ProjectMember = { id: uid('pm'), name: m.name.trim(), email: m.email?.trim() || undefined, role: m.role?.trim() || undefined }

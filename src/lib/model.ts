@@ -23,6 +23,14 @@ export interface Area {
   reviewDay: string
 }
 
+// A quick brainstorm jotting on a project — captured before committing to a task. Promote to a task
+// when you decide to do it, or just leave it here. Lives on the project, separate from its tasks.
+export interface ProjectIdea {
+  id: string
+  text: string
+  created: string
+}
+
 export interface Project {
   id: string
   areaId: string
@@ -62,6 +70,8 @@ export interface Project {
   // /share/project/<token>; the shared-project Edge Function serves a read-only view of just this
   // project. Absent = never shared; revoke clears it.
   share?: { token: string; createdAt: string }
+  // Brainstorm jottings for this project (see ProjectIdea). Promote to tasks or leave as ideas.
+  ideas?: ProjectIdea[]
   notes?: string
   lastActivity: string // ISO date, for stall detection
 }

@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeft, CalendarRange, Check, Copy, FolderOpen, GanttChartSquare, Kanban, LayoutList, Link2, Loader2, Pencil, Plus, Printer, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, CalendarRange, Check, Copy, FolderOpen, GanttChartSquare, Kanban, LayoutList, Lightbulb, Link2, Loader2, Pencil, Plus, Printer, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { Project, Task, TaskStatus, PRIORITY_LABELS, STATUS_LABELS, fmtDate } from '@/lib/model'
+import { Project, ProjectIdea, Task, TaskStatus, PRIORITY_LABELS, STATUS_LABELS, fmtDate } from '@/lib/model'
 import { useStore } from '@/lib/store'
 import { projectStats, projectHealth, HEALTH_META } from '@/lib/projects'
 import { printProject } from '@/lib/print'
@@ -19,9 +19,10 @@ import { ProjectTimeline } from '@/components/pm/ProjectTimeline'
 import { ProjectOverview } from '@/components/pm/ProjectOverview'
 import { ProjectDocuments } from '@/components/pm/ProjectDocuments'
 
-type Tab = 'overview' | 'board' | 'phases' | 'timeline' | 'list' | 'documents'
+type Tab = 'overview' | 'ideas' | 'board' | 'phases' | 'timeline' | 'list' | 'documents'
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'overview', label: 'Overview', icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
+  { id: 'ideas', label: 'Ideas', icon: <Lightbulb className="h-3.5 w-3.5" /> },
   { id: 'board', label: 'Board', icon: <Kanban className="h-3.5 w-3.5" /> },
   { id: 'phases', label: 'Phases', icon: <LayoutList className="h-3.5 w-3.5" /> },
   { id: 'timeline', label: 'Timeline', icon: <GanttChartSquare className="h-3.5 w-3.5" /> },
@@ -41,7 +42,7 @@ export function ProjectDetail({ projectId, onBack, onOpenTask, onAddTask, onArch
   onAddTask: (opts: { milestoneId?: string; status?: TaskStatus }) => void
   onArchivedWithTasks: (info: { id: string; name: string; count: number }) => void
 }) {
-  const { state, updateProject, updateTask, completeTask } = useStore()
+  const { state, updateProject, updateTask, completeTask, addProjectIdea, deleteProjectIdea, convertProjectIdeaToTask } = useStore()
   const project = state.projects.find(p => p.id === projectId)
   const [tab, setTab] = useState<Tab>('overview')
   const [editing, setEditing] = useState(false)
@@ -157,7 +158,7 @@ export function ProjectDetail({ projectId, onBack, onOpenTask, onAddTask, onArch
             </button>
           ))}
         </div>
-        {tab !== 'documents' && <Button size="sm" className="h-8 ml-auto shrink-0 mb-1" onClick={() => onAddTask({})}><Plus className="h-3.5 w-3.5 mr-1" />Task</Button>}
+        {tab !== 'documents' && tab !== 'ideas' && <Button size="sm" className="h-8 ml-auto shrink-0 mb-1" onClick={() => onAddTask({})}><Plus className="h-3.5 w-3.5 mr-1" />Task</Button>}
       </div>
 
       {/* ---- Body ---- */}
@@ -180,6 +181,14 @@ export function ProjectDetail({ projectId, onBack, onOpenTask, onAddTask, onArch
           <ProjectTimeline projectId={project.id} onOpenTask={onOpenTask} />
         </div>
       )}
+      {tab === 'ideas' && (
+        <IdeasPanel
+          ideas={project.ideas ?? []}
+          onAdd={text => addProjectIdea(project.id, text)}
+          onDelete={id => deleteProjectIdea(project.id, id)}
+          onMakeTask={id => { const t = convertProjectIdeaToTask(project.id, id); if (t) toast.success(`Made “${t.title}” a task`) }}
+        />
+      )}
       {tab === 'list' && <ProjectTaskList projectId={project.id} onOpenTask={onOpenTask} />}
       {tab === 'documents' && <ProjectDocuments project={project} />}
 
@@ -201,6 +210,52 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 // A flat, sortable list of the project's tasks — reuses the full-feature TaskRow so every row keeps
 // its actions (status, reassign, the To-Do pin, etc.). Done tasks sink to the bottom.
 type ListSort = 'due' | 'priority' | 'status' | 'phase' | 'name'
+// Per-project brainstorm pad: jot ideas fast, then promote each to a task, or delete it. Leaving an
+// idea here (no action) is the "keep as idea" case — it stays out of the task board until promoted.
+function IdeasPanel({ ideas, onAdd, onDelete, onMakeTask }: {
+  ideas: ProjectIdea[]
+  onAdd: (text: string) => void
+  onDelete: (id: string) => void
+  onMakeTask: (id: string) => void
+}) {
+  const [text, setText] = useState('')
+  const add = () => { const t = text.trim(); if (!t) return; onAdd(t); setText('') }
+  return (
+    <div className="border border-border bg-card rounded-lg p-3 shadow-sm grid gap-3">
+      <div className="flex items-start gap-2">
+        <textarea
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); add() } }}
+          placeholder="Jot an idea for this project… (Enter to add, Shift+Enter for a new line)"
+          rows={2}
+          className="flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 text-[13px] outline-none focus:border-primary resize-y"
+        />
+        <Button size="sm" className="h-8 shrink-0" onClick={add}><Plus className="h-3.5 w-3.5 mr-1" />Add idea</Button>
+      </div>
+      {ideas.length === 0 ? (
+        <p className="text-[12.5px] text-muted-foreground italic">No ideas yet — dump them here first, then turn the good ones into tasks.</p>
+      ) : (
+        <ul className="grid gap-1.5">
+          {ideas.map(i => (
+            <li key={i.id} className="group flex items-start gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5">
+              <Lightbulb className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[hsl(40_80%_45%)]" />
+              <span className="flex-1 text-[13px] leading-snug whitespace-pre-wrap break-words">{i.text}</span>
+              <button onClick={() => onMakeTask(i.id)} title="Turn this idea into a task on this project" className="shrink-0 inline-flex items-center gap-1 rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary hover:text-primary-foreground transition-colors">
+                <Plus className="h-3 w-3" />Task
+              </button>
+              <button onClick={() => onDelete(i.id)} title="Delete this idea" className="shrink-0 text-muted-foreground hover:text-[hsl(8_60%_45%)] transition-colors">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[11px] text-muted-foreground">Ideas live on the project, separate from its tasks. Promote one to a task when you’re ready to act on it; leave the rest here.</p>
+    </div>
+  )
+}
+
 function ProjectTaskList({ projectId, onOpenTask }: { projectId: string; onOpenTask: (t: Task) => void }) {
   const { state } = useStore()
   const [sort, setSort] = useState<ListSort>('due')
