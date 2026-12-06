@@ -115,8 +115,10 @@ function ProjectCard({
   onStatusChange: (status: Status) => void;
   onOpenTask?: (id: string) => void;
 }) {
-  const { state } = useStore();
+  const { state, addProjectIdea, deleteProjectIdea, convertProjectIdeaToTask } = useStore();
   const [open, setOpen] = useState(false);
+  const [ideaText, setIdeaText] = useState('');
+  const addIdea = () => { const t = ideaText.trim(); if (!t) return; addProjectIdea(project.id, t); setIdeaText(''); };
 
   // Top-level tasks only — subtasks belong under their parent, not on the board,
   // which is the same rule the desktop project view uses.
@@ -244,6 +246,42 @@ function ProjectCard({
                   {s}
                 </button>
             ))}
+          </div>
+
+          {/* Ideas — brainstorm pad for this project (matches the desktop Ideas tab). Jot ideas,
+              promote the good ones to tasks, delete the rest; leaving one is "keep as idea". */}
+          <div className="mt-3 border-t border-border pt-3">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Ideas</span>
+              <span className="tabular text-[10.5px] text-muted-foreground">{(project.ideas ?? []).length}</span>
+            </div>
+            <div className="flex items-start gap-2">
+              <textarea
+                value={ideaText}
+                onChange={(e) => setIdeaText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addIdea(); } }}
+                rows={1}
+                placeholder="Jot an idea…"
+                className="flex-1 resize-y rounded-[8px] border border-border bg-background px-2 py-1.5 text-[12.5px] outline-none"
+              />
+              <button type="button" onClick={addIdea} className="shrink-0 rounded-[8px] bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground active:opacity-60">Add</button>
+            </div>
+            {(project.ideas ?? []).map((i) => (
+              <div key={i.id} className="mt-1.5 flex items-start gap-2 rounded-[8px] border border-border/70 bg-background px-2 py-1.5">
+                <span className="flex-1 whitespace-pre-wrap break-words text-[12.5px] leading-snug">{i.text}</span>
+                <button
+                  type="button"
+                  onClick={() => { const tk = convertProjectIdeaToTask(project.id, i.id); if (tk) toast.success(`Made “${tk.title}” a task`); }}
+                  className="shrink-0 rounded-[6px] border border-primary/40 px-2 py-[2px] text-[11px] font-semibold text-primary active:opacity-60"
+                >
+                  Task
+                </button>
+                <button type="button" onClick={() => deleteProjectIdea(project.id, i.id)} className="shrink-0 px-1 text-[13px] text-muted-foreground active:opacity-60">✕</button>
+              </div>
+            ))}
+            {(project.ideas ?? []).length === 0 ? (
+              <p className="m-0 mt-1 text-[11.5px] italic opacity-55">No ideas yet — jot them here, turn the good ones into tasks.</p>
+            ) : null}
           </div>
 
           <ProjectShare project={project} />
