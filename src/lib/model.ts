@@ -153,7 +153,13 @@ export interface Task {
    * refuses to let you work out of order is a plan people work around.
    */
   blockedBy?: string[]
+  // Primary linked contact (legacy single-contact field; kept as contacts[0] for back-compat so the
+  // People page, digest and callbacks that read personId keep working).
   personId?: string
+  // Multiple contacts on a task, each with what you need from that person ("Mrs Cohen: confirm the
+  // coach"). personId mirrors contacts[0].personId. Absent on older tasks → treat personId as the
+  // single contact.
+  contacts?: { personId: string; ask?: string }[]
   vendorId?: string
   categoryIds: string[]
   actionIds?: string[]
