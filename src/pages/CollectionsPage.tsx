@@ -1159,25 +1159,34 @@ function StreamingLookup({ tracker, title, year, onFill }: {
 // A grouped "move this entry to another list" picker: every active tracker except the current one,
 // grouped under its collection's name. Purely presentational — it reports the chosen target and the
 // caller performs the move (so it can also close a dialog / clear a selection and show a toast).
-function MoveToControl({ currentTrackerId, label = 'Move to another list', className, onMove }: {
+function MoveToControl({ currentTrackerId, label = 'Move to another list', className, onMove, onMoveToTask }: {
   currentTrackerId: string
   label?: string
   className?: string
   onMove: (targetTrackerId: string, targetName: string) => void
+  // When provided, a "Tasks" group is offered too: picking Inbox or an area turns the note into a task.
+  onMoveToTask?: (areaId: string | undefined, areaName: string) => void
 }) {
   const { state } = useStore()
   const groups = state.collections
     .filter(c => c.active)
     .map(col => ({ col, trks: state.trackers.filter(t => t.active && t.collectionId === col.id && t.id !== currentTrackerId) }))
     .filter(g => g.trks.length)
-  if (!groups.length) return null
+  const areas = state.areas.filter(a => a.active)
+  if (!groups.length && !onMoveToTask) return null
   return (
     <select
       value=""
       onChange={e => {
-        const id = e.target.value
-        if (!id) return
-        onMove(id, state.trackers.find(t => t.id === id)?.name ?? 'the list')
+        const v = e.target.value
+        if (!v) return
+        if (v.startsWith('task:')) {
+          const aid = v.slice(5)
+          onMoveToTask?.(aid || undefined, aid ? (state.areas.find(a => a.id === aid)?.name ?? 'a list') : 'your Inbox')
+        } else if (v.startsWith('trk:')) {
+          const id = v.slice(4)
+          onMove(id, state.trackers.find(t => t.id === id)?.name ?? 'the list')
+        }
         e.target.value = ''
       }}
       className={cn('h-8 rounded-md border border-border bg-card px-2 text-[12px] text-muted-foreground cursor-pointer outline-none max-w-[220px]', className)}
@@ -1185,15 +1194,21 @@ function MoveToControl({ currentTrackerId, label = 'Move to another list', class
       <option value="">{label}…</option>
       {groups.map(g => (
         <optgroup key={g.col.id} label={g.col.name}>
-          {g.trks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {g.trks.map(t => <option key={t.id} value={`trk:${t.id}`}>{t.name}</option>)}
         </optgroup>
       ))}
+      {onMoveToTask && (
+        <optgroup label="Tasks">
+          <option value="task:">Inbox (no area)</option>
+          {areas.map(a => <option key={a.id} value={`task:${a.id}`}>{a.name}</option>)}
+        </optgroup>
+      )}
     </select>
   )
 }
 
 function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open: boolean; entry: Entry | null; onClose: () => void }) {
-  const { state, addEntry, updateEntry, moveEntries, deleteEntries } = useStore()
+  const { state, addEntry, updateEntry, moveEntries, deleteEntries, addTask } = useStore()
   const [form, setForm] = useState<Entry['values']>({})
   const [confirmDel, setConfirmDel] = useState(false)
   const [dupWarn, setDupWarn] = useState(false)
@@ -1295,7 +1310,7 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
               added to Movies by mistake → TV Series. Only when editing an existing entry. */}
           {entry && (
             <div className="grid gap-1.5 border-t border-border pt-3">
-              <Label className="text-xs">Wrong list? Move this entry</Label>
+              <Label className="text-xs">Move this entry — to another list, or make it a Task</Label>
               <MoveToControl
                 currentTrackerId={tracker.id}
                 className="w-full max-w-full"
@@ -1304,8 +1319,20 @@ function EntryDialog({ tracker, open, entry, onClose }: { tracker: Tracker; open
                   toast.success(`Moved “${titleOf(tracker, entry)}” to ${targetName}`)
                   setForm({}); onClose()
                 }}
+                onMoveToTask={(areaId, areaName) => {
+                  const title = titleOf(tracker, entry)
+                  // Carry the entry's other filled fields into the task's notes so nothing is lost.
+                  const noteLines = tracker.columns
+                    .filter(c => !c.isTitle)
+                    .map(c => { const val = entry.values[c.key]; const s = Array.isArray(val) ? val.join(', ') : String(val ?? '').trim(); return s ? `${c.name}: ${s}` : '' })
+                    .filter(Boolean)
+                  addTask({ title, notes: noteLines.join('\n') || undefined, areaId, status: 'next', priority: 'P2', source: 'manual' })
+                  deleteEntries([entry.id])
+                  toast.success(`Moved “${title}” to Tasks → ${areaName}`)
+                  setForm({}); onClose()
+                }}
               />
-              <p className="text-[11px] text-muted-foreground">Its details come along; the title is kept.</p>
+              <p className="text-[11px] text-muted-foreground">Its details come along; the title is kept. Making it a Task removes it from this list.</p>
             </div>
           )}
         </div>
