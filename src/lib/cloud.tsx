@@ -63,6 +63,12 @@ export interface AiLookupResult {
   url?: string
 }
 
+export interface BrainstormResult {
+  ok?: boolean
+  error?: string
+  ideas?: string[]
+}
+
 export interface Cloud {
   profile: CloudProfile
   mode: 'real' | 'sample'
@@ -104,6 +110,9 @@ export interface Cloud {
   // Fill "what it does" + category for an AI Tools entry from its name/URL — calls the ai-lookup
   // Edge Function (same ANTHROPIC_API_KEY). Returns { error } if not deployed / key not set.
   lookupAiTool: (name: string, url: string, categories: string[]) => Promise<AiLookupResult>
+  // Expand a project idea into several follow-on ideas — calls the idea-brainstorm Edge Function
+  // (same ANTHROPIC_API_KEY). Returns { error } if not deployed / key not set.
+  brainstormIdea: (idea: string, context: { project?: string; outcome?: string }) => Promise<BrainstormResult>
   admin: {
     listUsers: () => Promise<AdminUser[]>
     invite: (u: { name: string; email: string; role: Role }) => Promise<string | null>
@@ -871,6 +880,11 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
       const { data, error } = await supabase!.functions.invoke('ai-lookup', { body: { name, url, categories } })
       if (error) return { error: await readFnError(error) }
       return (data ?? { error: 'No response' }) as AiLookupResult
+    },
+    brainstormIdea: async (idea, context) => {
+      const { data, error } = await supabase!.functions.invoke('idea-brainstorm', { body: { idea, project: context.project, outcome: context.outcome } })
+      if (error) return { error: await readFnError(error) }
+      return (data ?? { error: 'No response' }) as BrainstormResult
     },
     admin: {
       async listUsers() {

@@ -115,10 +115,23 @@ function ProjectCard({
   onStatusChange: (status: Status) => void;
   onOpenTask?: (id: string) => void;
 }) {
-  const { state, addProjectIdea, deleteProjectIdea, convertProjectIdeaToTask } = useStore();
+  const { state, addProjectIdea, updateProjectIdea, deleteProjectIdea, convertProjectIdeaToTask } = useStore();
+  const cloud = useCloud();
   const [open, setOpen] = useState(false);
   const [ideaText, setIdeaText] = useState('');
+  const [busyIdea, setBusyIdea] = useState<string | null>(null);
   const addIdea = () => { const t = ideaText.trim(); if (!t) return; addProjectIdea(project.id, t); setIdeaText(''); };
+  const brainstormIdea = async (id: string, text: string) => {
+    if (!cloud) { toast('Brainstorm needs a signed-in account.'); return; }
+    setBusyIdea(id);
+    try {
+      const r = await cloud.brainstormIdea(text, { project: project.name, outcome: project.outcome });
+      if (r.error) { toast.error(r.error); return; }
+      const got = (r.ideas ?? []).filter(Boolean);
+      got.forEach((t) => addProjectIdea(project.id, t));
+      toast.success(got.length ? `Added ${got.length} idea${got.length > 1 ? 's' : ''}` : 'No ideas came back');
+    } finally { setBusyIdea(null); }
+  };
 
   // Top-level tasks only — subtasks belong under their parent, not on the board,
   // which is the same rule the desktop project view uses.
@@ -268,7 +281,20 @@ function ProjectCard({
             </div>
             {(project.ideas ?? []).map((i) => (
               <div key={i.id} className="mt-1.5 flex items-start gap-2 rounded-[8px] border border-border/70 bg-background px-2 py-1.5">
-                <span className="flex-1 whitespace-pre-wrap break-words text-[12.5px] leading-snug">{i.text}</span>
+                <input
+                  key={i.id}
+                  defaultValue={i.text}
+                  onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== i.text) updateProjectIdea(project.id, i.id, v); else e.target.value = i.text; }}
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] leading-snug outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!!busyIdea}
+                  onClick={() => brainstormIdea(i.id, i.text)}
+                  className="shrink-0 rounded-[6px] border border-[hsl(265_50%_55%)]/40 px-2 py-[2px] text-[11px] font-semibold text-[hsl(265_45%_48%)] active:opacity-60 disabled:opacity-50"
+                >
+                  {busyIdea === i.id ? '…' : '✨'}
+                </button>
                 <button
                   type="button"
                   onClick={() => { const tk = convertProjectIdeaToTask(project.id, i.id); if (tk) toast.success(`Made “${tk.title}” a task`); }}

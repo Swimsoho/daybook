@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeft, CalendarRange, Check, Copy, FolderOpen, GanttChartSquare, Kanban, LayoutList, Lightbulb, Link2, Loader2, Pencil, Plus, Printer, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarRange, Check, Copy, FolderOpen, GanttChartSquare, Kanban, LayoutList, Lightbulb, Link2, Loader2, Pencil, Plus, Printer, Sparkles, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -42,7 +42,8 @@ export function ProjectDetail({ projectId, onBack, onOpenTask, onAddTask, onArch
   onAddTask: (opts: { milestoneId?: string; status?: TaskStatus }) => void
   onArchivedWithTasks: (info: { id: string; name: string; count: number }) => void
 }) {
-  const { state, updateProject, updateTask, completeTask, addProjectIdea, deleteProjectIdea, convertProjectIdeaToTask } = useStore()
+  const { state, updateProject, updateTask, completeTask, addProjectIdea, updateProjectIdea, deleteProjectIdea, convertProjectIdeaToTask } = useStore()
+  const cloud = useCloud()
   const project = state.projects.find(p => p.id === projectId)
   const [tab, setTab] = useState<Tab>('overview')
   const [editing, setEditing] = useState(false)
@@ -185,8 +186,17 @@ export function ProjectDetail({ projectId, onBack, onOpenTask, onAddTask, onArch
         <IdeasPanel
           ideas={project.ideas ?? []}
           onAdd={text => addProjectIdea(project.id, text)}
+          onEdit={(id, text) => updateProjectIdea(project.id, id, text)}
           onDelete={id => deleteProjectIdea(project.id, id)}
           onMakeTask={id => { const t = convertProjectIdeaToTask(project.id, id); if (t) toast.success(`Made “${t.title}” a task`) }}
+          onBrainstorm={async idea => {
+            if (!cloud) { toast('Brainstorm needs a signed-in account (it calls the AI backend).'); return }
+            const r = await cloud.brainstormIdea(idea.text, { project: project.name, outcome: project.outcome })
+            if (r.error) { toast.error(r.error); return }
+            const got = (r.ideas ?? []).filter(Boolean)
+            got.forEach(t => addProjectIdea(project.id, t))
+            toast.success(got.length ? `Added ${got.length} brainstormed idea${got.length > 1 ? 's' : ''}` : 'No ideas came back — try again')
+          }}
         />
       )}
       {tab === 'list' && <ProjectTaskList projectId={project.id} onOpenTask={onOpenTask} />}
@@ -212,14 +222,18 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 type ListSort = 'due' | 'priority' | 'status' | 'phase' | 'name'
 // Per-project brainstorm pad: jot ideas fast, then promote each to a task, or delete it. Leaving an
 // idea here (no action) is the "keep as idea" case — it stays out of the task board until promoted.
-function IdeasPanel({ ideas, onAdd, onDelete, onMakeTask }: {
+function IdeasPanel({ ideas, onAdd, onEdit, onDelete, onMakeTask, onBrainstorm }: {
   ideas: ProjectIdea[]
   onAdd: (text: string) => void
+  onEdit: (id: string, text: string) => void
   onDelete: (id: string) => void
   onMakeTask: (id: string) => void
+  onBrainstorm: (idea: ProjectIdea) => Promise<void>
 }) {
   const [text, setText] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
   const add = () => { const t = text.trim(); if (!t) return; onAdd(t); setText('') }
+  const brainstorm = async (i: ProjectIdea) => { setBusyId(i.id); try { await onBrainstorm(i) } finally { setBusyId(null) } }
   return (
     <div className="border border-border bg-card rounded-lg p-3 shadow-sm grid gap-3">
       <div className="flex items-start gap-2">
@@ -239,19 +253,29 @@ function IdeasPanel({ ideas, onAdd, onDelete, onMakeTask }: {
         <ul className="grid gap-1.5">
           {ideas.map(i => (
             <li key={i.id} className="group flex items-start gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5">
-              <Lightbulb className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[hsl(40_80%_45%)]" />
-              <span className="flex-1 text-[13px] leading-snug whitespace-pre-wrap break-words">{i.text}</span>
+              <Lightbulb className="h-3.5 w-3.5 mt-1 shrink-0 text-[hsl(40_80%_45%)]" />
+              {/* Editable in place — click the text and edit; it saves when you click away. */}
+              <input
+                key={i.id}
+                defaultValue={i.text}
+                onBlur={e => { const v = e.target.value.trim(); if (v && v !== i.text) onEdit(i.id, v); else e.target.value = i.text }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur() } }}
+                className="flex-1 min-w-0 bg-transparent text-[13px] leading-snug outline-none focus:border-b focus:border-primary"
+              />
+              <button onClick={() => brainstorm(i)} disabled={!!busyId} title="Brainstorm — expand this idea into several follow-on ideas" className="shrink-0 inline-flex items-center gap-1 rounded-sm border border-[hsl(265_50%_55%)]/40 bg-[hsl(265_50%_55%)]/10 px-1.5 py-0.5 text-[11px] font-medium text-[hsl(265_45%_45%)] hover:bg-[hsl(265_50%_55%)] hover:text-white transition-colors disabled:opacity-50">
+                {busyId === i.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}Brainstorm
+              </button>
               <button onClick={() => onMakeTask(i.id)} title="Turn this idea into a task on this project" className="shrink-0 inline-flex items-center gap-1 rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary hover:text-primary-foreground transition-colors">
                 <Plus className="h-3 w-3" />Task
               </button>
-              <button onClick={() => onDelete(i.id)} title="Delete this idea" className="shrink-0 text-muted-foreground hover:text-[hsl(8_60%_45%)] transition-colors">
+              <button onClick={() => onDelete(i.id)} title="Delete this idea" className="shrink-0 mt-0.5 text-muted-foreground hover:text-[hsl(8_60%_45%)] transition-colors">
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </li>
           ))}
         </ul>
       )}
-      <p className="text-[11px] text-muted-foreground">Ideas live on the project, separate from its tasks. Promote one to a task when you’re ready to act on it; leave the rest here.</p>
+      <p className="text-[11px] text-muted-foreground">Click an idea to edit it. <b>Brainstorm</b> expands one into several new ideas; <b>Task</b> promotes it. Ideas stay separate from tasks until you promote them.</p>
     </div>
   )
 }

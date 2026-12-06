@@ -165,6 +165,7 @@ export interface Store {
   updateProject: (id: string, patch: Partial<AppState['projects'][0]>) => void
   // Per-project brainstorm: add an idea, remove one, or promote one into a task on that project.
   addProjectIdea: (projectId: string, text: string) => void
+  updateProjectIdea: (projectId: string, ideaId: string, text: string) => void
   deleteProjectIdea: (projectId: string, ideaId: string) => void
   convertProjectIdeaToTask: (projectId: string, ideaId: string) => Task | undefined
   // Project-scoped team (v118). A project's users are set up under the project itself, kept separate
@@ -1047,6 +1048,11 @@ export function StoreProvider({ children, initial, onChange, fetchLatest, userNa
         if (!t) return
         const idea = { id: uid('idea'), text: t, created: today() }
         withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: [...(p.ideas ?? []), idea], lastActivity: today() } : p) }), auditEvent('created', 'project-idea', projectId, `idea: ${t}`))
+      },
+      updateProjectIdea(projectId, ideaId, text) {
+        const t = text.trim()
+        if (!t) return
+        withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).map(i => i.id === ideaId ? { ...i, text: t } : i) } : p) }), auditEvent('updated', 'project-idea', projectId, 'edited idea'))
       },
       deleteProjectIdea(projectId, ideaId) {
         withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).filter(i => i.id !== ideaId) } : p) }), auditEvent('deleted', 'project-idea', projectId, 'removed idea'))
