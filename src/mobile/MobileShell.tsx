@@ -14,6 +14,7 @@ import { Inbox } from '@/mobile/pages/Inbox'
 import { More } from '@/mobile/pages/More'
 import { Overall } from '@/mobile/pages/Overall'
 import { Today } from '@/mobile/pages/Today'
+import { Tasks } from '@/mobile/pages/Tasks'
 // Full parity: the feature-rich pages render the actual desktop pages (they're already responsive
 // and work well at phone width), so mobile never lacks a desktop feature and there's one code path
 // to maintain per page. The daily-loop pages (Today / Inbox) keep their touch-optimized versions.
@@ -23,7 +24,6 @@ import PeoplePage from '@/pages/PeoplePage'
 import ProjectsPage from '@/pages/ProjectsPage'
 import ReportsPage from '@/pages/ReportsPage'
 import SettingsPage from '@/pages/SettingsPage'
-import TasksPage from '@/pages/TasksPage'
 import type { Cloud } from '@/lib/cloud'
 
 /**
@@ -172,8 +172,7 @@ export function MobileShell({
           <Today onOpenTask={setTaskDetailId} onToggleTask={toggleTask} onNav={goToTab} />
         ) : null}
         {tab === 'inbox' && !sub ? <Inbox /> : null}
-        {/* Full desktop task manager — every view, filter, bulk action and detail dialog. */}
-        {tab === 'tasks' && !sub ? <TasksPage /> : null}
+        {tab === 'tasks' && !sub ? <Tasks onOpenTask={setTaskDetailId} onNav={goToTab} /> : null}
         {tab === 'people' && !sub ? <PeoplePage /> : null}
         {tab === 'more' && !sub ? <More onOpen={setSub} /> : null}
 
