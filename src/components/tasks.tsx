@@ -522,7 +522,7 @@ export function TaskRow({ task, showArea = true, depth = 0, onOpen, expandAll, s
 
         {/* Reason / due — a fixed-width, right-aligned column so it lines up down the whole list.
             When a "why" badge (overdue/waiting) is present we don't also repeat the due chip. */}
-        <div className="flex w-auto sm:w-[124px] items-center justify-end gap-2 shrink-0">
+        <div className={cn('flex w-auto sm:w-[124px] items-center justify-end gap-2 shrink-0', !done && 'transition-opacity sm:group-hover:opacity-0')}>
           {note ? (
             <span
               className={cn(
@@ -539,12 +539,12 @@ export function TaskRow({ task, showArea = true, depth = 0, onOpen, expandAll, s
           )}
         </div>
         {/* Priority — fixed-width column, right-aligned, so every row's chip sits in the same place. */}
-        <div className="flex w-auto sm:w-[64px] justify-end shrink-0"><PriorityChip p={task.priority} /></div>
+        <div className={cn('flex w-auto sm:w-[64px] justify-end shrink-0', !done && 'transition-opacity sm:group-hover:opacity-0')}><PriorityChip p={task.priority} /></div>
 
         {/* one-tap quick actions — overlaid on hover (absolute, so they reserve no row width and the
             badges above stay tight to the right instead of floating with a big gap). */}
         {!done && (
-          <div className="hidden sm:flex items-center gap-0.5 absolute right-[150px] top-1/2 -translate-y-1/2 z-10 rounded-md border border-border bg-card/95 px-1 py-0.5 shadow-sm opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto">
+          <div className="hidden sm:flex items-center gap-0.5 absolute right-[150px] top-1/2 -translate-y-1/2 z-10 rounded-md border border-border bg-card px-1 py-0.5 shadow-sm opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto">
             <button title="Mark complete (undo available)" onClick={e => {
               e.stopPropagation()
               const prev = task.status
