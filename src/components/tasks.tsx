@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { CalendarDays, Check, ChevronDown, ChevronRight, Clock, Copy, ExternalLink, ListChecks, Loader2, Mail, MoreHorizontal, Paperclip, Phone, Printer, Send, Sparkles, Timer, Trash2, User } from 'lucide-react'
+import { CalendarDays, Check, ChevronDown, ChevronRight, Clock, Copy, ExternalLink, ListChecks, Loader2, Mail, MoreHorizontal, Paperclip, Phone, Printer, Send, Sparkles, Timer, Trash2, User, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -866,6 +866,42 @@ function ContactPicker({ value, onChange }: { value?: string; onChange: (id: str
   )
 }
 
+// Multiple contacts on a task, each with "what I need from them". Writes task.contacts and keeps
+// task.personId = the first contact (back-compat). Reused on desktop and mobile task detail.
+function TaskContacts({ task }: { task: Task }) {
+  const { state, updateTask } = useStore()
+  const contacts = task.contacts && task.contacts.length ? task.contacts : (task.personId ? [{ personId: task.personId }] : [])
+  const save = (next: { personId: string; ask?: string }[]) =>
+    updateTask(task.id, { contacts: next, personId: next[0]?.personId }, 'contacts updated')
+  const add = (id?: string) => { if (!id || contacts.some(c => c.personId === id)) return; save([...contacts, { personId: id }]) }
+  const remove = (id: string) => save(contacts.filter(c => c.personId !== id))
+  const setAsk = (id: string, ask: string) => save(contacts.map(c => (c.personId === id ? { ...c, ask } : c)))
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Contacts <span className="normal-case text-muted-foreground/70">— who, and what you need from each</span></span>
+      {contacts.map(c => {
+        const p = state.people.find(x => x.id === c.personId)
+        return (
+          <div key={c.personId} className="flex items-center gap-2">
+            <span className="inline-flex w-[130px] shrink-0 items-center gap-1 truncate text-[13px] font-medium"><User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />{p?.name ?? 'Unknown'}</span>
+            <input
+              key={c.personId + ':ask'}
+              defaultValue={c.ask ?? ''}
+              onBlur={e => { const v = e.target.value; if (v !== (c.ask ?? '')) setAsk(c.personId, v) }}
+              placeholder="What I need from them…"
+              className="h-7 flex-1 rounded-sm border border-border bg-card px-2 text-[12px] outline-none focus:border-primary"
+            />
+            <button type="button" onClick={() => remove(c.personId)} title="Remove contact" className="shrink-0 text-muted-foreground hover:text-[hsl(8_60%_45%)]"><X className="h-3.5 w-3.5" /></button>
+          </div>
+        )
+      })}
+      <div className="w-[260px] max-w-full">
+        <ContactPicker value={undefined} onChange={add} />
+      </div>
+    </div>
+  )
+}
+
 /**
  * Picks the other tasks this one is waiting on.
  *
@@ -1651,13 +1687,8 @@ export function TaskDetail({ task: taskProp, onClose, onEdit }: { task: Task | n
                 className="h-7 w-16 px-1.5 text-[11.5px] border border-border rounded-sm bg-card text-foreground outline-none"
               />
             </div>
-            {/* Contact person — link a person (or type a new name to add them to People on the spot) */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] uppercase tracking-wide text-muted-foreground mr-0.5">Contact</span>
-              <div className="w-[260px]">
-                <ContactPicker value={task.personId} onChange={id => updateTask(task.id, { personId: id }, id ? 'contact linked' : 'contact cleared')} />
-              </div>
-            </div>
+            {/* Contacts — one or more people, each with what you need from them. */}
+            <TaskContacts task={task} />
             <div className="grid grid-cols-1 gap-1.5">
               <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Move to</span>
               <div className="grid grid-cols-2 gap-2">

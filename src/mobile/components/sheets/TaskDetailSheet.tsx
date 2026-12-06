@@ -120,6 +120,14 @@ export function TaskDetailSheet({
       categoryIds: draft.categoryId ? [draft.categoryId] : [],
       actionIds: draft.actionId ? [draft.actionId] : undefined,
       personId: draft.personId || undefined,
+      // Keep the multi-contact list in sync: the mobile picker sets the PRIMARY contact; any extra
+      // contacts (with their "ask" notes, added on desktop) are preserved.
+      contacts: (() => {
+        const pid = draft.personId || undefined
+        const existing = task.contacts && task.contacts.length ? task.contacts : (task.personId ? [{ personId: task.personId }] : [])
+        const others = existing.filter(c => c.personId !== pid)
+        return pid ? [{ personId: pid, ask: existing.find(c => c.personId === pid)?.ask }, ...others] : others
+      })(),
       due: draft.due || undefined,
       followUp: draft.followUp || undefined,
       waitingOn: draft.status === 'waiting' ? draft.waitingOn || undefined : undefined,
@@ -350,6 +358,13 @@ function TaskFacts({ task }: { task: Task }) {
   const category = state.categories.find(c => c.id === task.categoryIds?.[0])
   const action = state.actions.find(a => a.id === task.actionIds?.[0])
 
+  // All contacts (each with "what I need from them"), falling back to the legacy single personId.
+  const taskContacts = task.contacts && task.contacts.length ? task.contacts : (task.personId ? [{ personId: task.personId }] : [])
+  const contactRows = taskContacts.map(c => {
+    const nm = state.people.find(p => p.id === c.personId)?.name ?? 'Unknown'
+    return ['Contact', c.ask ? `${nm} — ${c.ask}` : nm] as [string, string]
+  })
+
   const rows: [string, string][] = [
     ['Status', STATUS_LABELS[task.status]],
     ['Type', TYPE_LABELS[task.type]],
@@ -358,7 +373,7 @@ function TaskFacts({ task }: { task: Task }) {
     ...(blockers.length ? ([['Blocked by', blockers.map(b => b.title).join(', ')]] as [string, string][]) : []),
     ...(category ? ([['Category', category.name]] as [string, string][]) : []),
     ...(action ? ([['Action', action.name]] as [string, string][]) : []),
-    ...(person ? ([['Person', person.name]] as [string, string][]) : []),
+    ...contactRows,
     ...(task.waitingOn ? ([['Waiting on', task.waitingOn]] as [string, string][]) : []),
     ...(task.followUp ? ([['Follow up', fmtDate(task.followUp)]] as [string, string][]) : []),
   ]
