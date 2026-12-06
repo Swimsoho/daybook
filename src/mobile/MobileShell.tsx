@@ -119,13 +119,13 @@ export function MobileShell({
 
   return (
     <div
-      className="relative mx-auto flex h-[100dvh] max-w-[520px] flex-col overflow-hidden bg-background text-[14px]"
+      className="m-sans relative mx-auto flex h-[100dvh] max-w-[520px] flex-col overflow-hidden bg-background text-[14px]"
       style={demoMode ? { paddingTop: 40, boxSizing: 'border-box' } : undefined}
     >
       <header className="safe-top relative shrink-0 border-b border-border bg-card px-4 pb-3">
         <span className="absolute inset-x-0 top-0 h-[3px] bg-primary" aria-hidden />
         <div className="flex items-baseline justify-between gap-2">
-          <h1 className="font-display m-0 flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
+          <h1 className="m-display m-0 flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
             {sub ? (
               <button
                 type="button"
@@ -169,7 +169,7 @@ export function MobileShell({
 
       <main className="min-h-0 flex-1 overflow-auto px-4 pb-[90px] pt-[14px]">
         {tab === 'today' && !sub ? (
-          <Today onOpenTask={setTaskDetailId} onToggleTask={toggleTask} />
+          <Today onOpenTask={setTaskDetailId} onToggleTask={toggleTask} onNav={goToTab} />
         ) : null}
         {tab === 'inbox' && !sub ? <Inbox /> : null}
         {/* Full desktop task manager — every view, filter, bulk action and detail dialog. */}

@@ -15,6 +15,7 @@ export interface ThemeMeta {
 }
 
 export const THEMES: ThemeMeta[] = [
+  { id: 'linen', name: 'Linen', blurb: 'Warm linen paper with a deep oxblood accent — the mobile default.', swatch: ['hsl(14 100% 98%)', 'hsl(339 100% 20%)', 'hsl(24 30% 91%)'] },
   { id: 'sage', name: 'Sage', blurb: 'The original — warm paper with a deep green accent.', swatch: ['hsl(42 44% 94%)', 'hsl(152 22% 23%)', 'hsl(42 30% 87%)'] },
   { id: 'clay', name: 'Clay', blurb: 'Warm terracotta on cream paper.', swatch: ['hsl(32 46% 95%)', 'hsl(17 63% 40%)', 'hsl(28 32% 88%)'] },
   { id: 'ocean', name: 'Ocean', blurb: 'Cool navy-blue on a pale blue-gray paper.', swatch: ['hsl(205 40% 95%)', 'hsl(205 45% 28%)', 'hsl(205 25% 88%)'] },
