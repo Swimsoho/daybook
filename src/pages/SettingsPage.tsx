@@ -272,6 +272,50 @@ function TrackerSetupRow({ tracker, expanded, onToggle, onUpdate, onUp, onDown, 
   )
 }
 
+// Calendar subscribe feed — create a private link to the calendar-feed Edge Function, show it with
+// per-provider subscribe steps, and rotate/turn it off. One-way (Daybook → Google/Outlook/Apple).
+function CalendarSync({ cloud }: { cloud?: Cloud }) {
+  const { state, updateSettings } = useStore()
+  const [copied, setCopied] = useState(false)
+  const token = state.settings.calendarFeedToken
+  const base = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? ''
+  const url = token && base ? `${base}/functions/v1/calendar-feed?token=${token}` : ''
+  const newToken = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '')
+  if (!cloud) return <p className="text-[12px] text-muted-foreground italic">Sign in to a real account to create a calendar link.</p>
+  const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { toast('Copy failed — select the link and copy it by hand') } }
+  return (
+    <div className="grid gap-3">
+      {!token ? (
+        <div>
+          <Button size="sm" onClick={() => { updateSettings({ calendarFeedToken: newToken() }); toast.success('Calendar link created') }}>Create calendar link</Button>
+          <p className="mt-2 text-[12px] text-muted-foreground">Makes a private, auto-updating feed of your tasks that have a date. You can turn it off any time.</p>
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-1.5">
+            <Label className="text-xs">Your calendar link</Label>
+            <div className="flex gap-2">
+              <Input readOnly value={url} onFocus={e => e.currentTarget.select()} className="h-8 text-[12px]" />
+              <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+            </div>
+            <p className="text-[11.5px] text-muted-foreground">Keep this private — anyone with the link can see your dated tasks. Rotate or turn it off below.</p>
+          </div>
+          <div className="grid gap-1.5 text-[12px] text-muted-foreground">
+            <div><b className="text-foreground">Google Calendar:</b> left sidebar → Other calendars → <b>+</b> → <b>From URL</b> → paste → Add.</div>
+            <div><b className="text-foreground">Outlook:</b> Add calendar → <b>Subscribe from web</b> → paste → name it → Import.</div>
+            <div><b className="text-foreground">Apple:</b> iPhone — Settings → Apps → Calendar → Accounts → Add Account → Other → <b>Add Subscribed Calendar</b> → paste. Mac — Calendar → File → <b>New Calendar Subscription</b> → paste.</div>
+            <div className="italic">Your calendar re-checks the link on its own (often every few hours), so new Daybook tasks appear automatically.</div>
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" className="h-8" onClick={() => { updateSettings({ calendarFeedToken: newToken() }); toast.success('Link rotated — paste the new one into your calendar') }}>Rotate link</Button>
+            <Button size="sm" variant="ghost" className="h-8 text-[hsl(8_60%_41%)] hover:text-[hsl(8_60%_36%)] hover:bg-[hsl(8_60%_41%)]/10" onClick={() => { updateSettings({ calendarFeedToken: undefined }); toast('Calendar link turned off') }}>Turn off</Button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
   const {
     state, updateSettings, updateFeatures, updateArea, addArea, addCategory, updateCategory, deleteCategory,
@@ -803,6 +847,10 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
           ) : (
             <p className="text-[12px] text-muted-foreground italic">Sign in to a real account to register a number.</p>
           )}
+        </Section>
+
+        <Section cat="channels" title="Calendar sync" sub="Subscribe to your Daybook tasks from Google, Outlook or Apple Calendar — a private link that updates on its own (one-way: Daybook → your calendar).">
+          <CalendarSync cloud={cloud} />
         </Section>
 
         <Section cat="channels" title="Telegram & Slack (new in v28)" sub="Two-way messaging: send either one a message and it lands in your Inbox like text/WhatsApp capture; Daybook can also push the morning brief and nudges there instead of (or alongside) WhatsApp/email.">

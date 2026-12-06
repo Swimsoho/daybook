@@ -414,6 +414,9 @@ export interface Settings {
   // Collection suggestions you've dismissed ("Ignore") — keyed "<trackerId>::<normalized title>"
   // so an ignored recommendation never comes back on that list. Optional/backfilled to [].
   dismissedSuggestions?: string[]
+  // A random token that powers the public calendar subscribe feed (calendar-feed Edge Function).
+  // Set when the user creates the link in Settings → Calendar sync; cleared to turn it off.
+  calendarFeedToken?: string
   features: {
     whatsapp: boolean
     emailForward: boolean

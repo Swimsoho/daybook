@@ -1,0 +1,25 @@
+project_id = "hduzhemuhyqthfnxchwi"
+
+# Public Edge Functions (verify_jwt off): a calendar app / Telegram / Slack / cron can't send a
+# Supabase JWT, so these authenticate themselves (a token in the URL, a webhook secret, etc.).
+# Listed here so a redeploy keeps them public instead of silently flipping back to JWT-required.
+[functions.calendar-feed]
+verify_jwt = false
+
+[functions.shared-project]
+verify_jwt = false
+
+[functions.shared-task]
+verify_jwt = false
+
+[functions.telegram-inbound]
+verify_jwt = false
+
+[functions.slack-events]
+verify_jwt = false
+
+[functions.sms-inbound]
+verify_jwt = false
+
+[functions.send-scheduled-digest]
+verify_jwt = false
