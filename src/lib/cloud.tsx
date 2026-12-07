@@ -69,6 +69,12 @@ export interface BrainstormResult {
   ideas?: string[]
 }
 
+export interface AnalyzeResult {
+  ok?: boolean
+  error?: string
+  analysis?: string
+}
+
 export interface Cloud {
   profile: CloudProfile
   mode: 'real' | 'sample'
@@ -113,6 +119,7 @@ export interface Cloud {
   // Expand a project idea into several follow-on ideas — calls the idea-brainstorm Edge Function
   // (same ANTHROPIC_API_KEY). Returns { error } if not deployed / key not set.
   brainstormIdea: (idea: string, context: { project?: string; outcome?: string }) => Promise<BrainstormResult>
+  analyzeIdea: (idea: string, context: { project?: string; outcome?: string }) => Promise<AnalyzeResult>
   admin: {
     listUsers: () => Promise<AdminUser[]>
     invite: (u: { name: string; email: string; role: Role }) => Promise<string | null>
@@ -885,6 +892,11 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
       const { data, error } = await supabase!.functions.invoke('idea-brainstorm', { body: { idea, project: context.project, outcome: context.outcome } })
       if (error) return { error: await readFnError(error) }
       return (data ?? { error: 'No response' }) as BrainstormResult
+    },
+    analyzeIdea: async (idea, context) => {
+      const { data, error } = await supabase!.functions.invoke('idea-analyze', { body: { idea, project: context.project, outcome: context.outcome } })
+      if (error) return { error: await readFnError(error) }
+      return (data ?? { error: 'No response' }) as AnalyzeResult
     },
     admin: {
       async listUsers() {

@@ -1,25 +1,28 @@
 import { useState } from 'react'
-import { Loader2, Lightbulb, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { Loader2, Lightbulb, Microscope, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ProjectIdea } from '@/lib/model'
 
 // A jot-list of ideas/notes, each kept as an idea or promoted. Used for project ideas (with
 // Brainstorm + nesting) and for task notes (no Brainstorm, flat). Lives in its own file so both
 // ProjectDetail and tasks.tsx can import it without a circular dependency.
-export function IdeasPanel({ ideas, onAdd, onEdit, onDelete, onMakeTask, onBrainstorm, placeholder, makeTaskLabel = 'Task' }: {
+export function IdeasPanel({ ideas, onAdd, onEdit, onDelete, onMakeTask, onBrainstorm, onAnalyze, placeholder, makeTaskLabel = 'Task' }: {
   ideas: ProjectIdea[]
   onAdd: (text: string) => void
   onEdit: (id: string, text: string) => void
   onDelete: (id: string) => void
   onMakeTask: (id: string) => void
   onBrainstorm?: (idea: ProjectIdea) => Promise<void>
+  onAnalyze?: (idea: ProjectIdea) => Promise<void>
   placeholder?: string
   makeTaskLabel?: string
 }) {
   const [text, setText] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [analyzeId, setAnalyzeId] = useState<string | null>(null)
   const add = () => { const t = text.trim(); if (!t) return; onAdd(t); setText('') }
   const brainstorm = async (i: ProjectIdea) => { if (!onBrainstorm) return; setBusyId(i.id); try { await onBrainstorm(i) } finally { setBusyId(null) } }
+  const analyze = async (i: ProjectIdea) => { if (!onAnalyze) return; setAnalyzeId(i.id); try { await onAnalyze(i) } finally { setAnalyzeId(null) } }
 
   // Flatten the parent/child tree into a depth-annotated list so brainstormed follow-ons render
   // indented under the idea they came from, in order. Orphans (parent removed) fall back to top level.
@@ -71,6 +74,11 @@ export function IdeasPanel({ ideas, onAdd, onEdit, onDelete, onMakeTask, onBrain
                 {onBrainstorm ? (
                   <button onClick={() => brainstorm(i)} disabled={!!busyId} title="Brainstorm — expand this idea into several follow-on ideas nested under it" className="shrink-0 inline-flex items-center gap-1 rounded-sm border border-[hsl(265_50%_55%)]/40 bg-[hsl(265_50%_55%)]/10 px-1.5 py-0.5 text-[11px] font-medium text-[hsl(265_45%_45%)] hover:bg-[hsl(265_50%_55%)] hover:text-white transition-colors disabled:opacity-50">
                     {busyId === i.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}Brainstorm
+                  </button>
+                ) : null}
+                {onAnalyze ? (
+                  <button onClick={() => analyze(i)} disabled={!!analyzeId} title="Analyze with AI — a concrete how-to: the play, first steps, business model, go-to-market and risks" className="shrink-0 inline-flex items-center gap-1 rounded-sm border border-[hsl(205_55%_45%)]/40 bg-[hsl(205_55%_45%)]/10 px-1.5 py-0.5 text-[11px] font-medium text-[hsl(205_50%_38%)] hover:bg-[hsl(205_55%_45%)] hover:text-white transition-colors disabled:opacity-50">
+                    {analyzeId === i.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Microscope className="h-3 w-3" />}Analyze
                   </button>
                 ) : null}
                 <button onClick={() => onMakeTask(i.id)} title={childCount ? `Make a task — its ${childCount} follow-on idea${childCount > 1 ? 's' : ''} come in as sub-items` : 'Promote this note to a task'} className="shrink-0 inline-flex items-center gap-1 rounded-sm border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary hover:text-primary-foreground transition-colors">
