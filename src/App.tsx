@@ -51,7 +51,9 @@ const TITLES: Record<Page, [string, string]> = {
   admin: ['Admin', 'Invite and manage users, and view any portal — fully audited'],
 }
 
-type NavItem = { id: Page; label: string; icon: React.ReactNode; badge?: number }
+// `tint` is an HSL triple (e.g. '40 85% 62%') for the item's icon + active accent; `section`
+// groups items under a small divider label in the sidebar.
+type NavItem = { id: Page; label: string; icon: React.ReactNode; badge?: number; tint?: string; section?: string }
 
 // The sidebar's contents — shared between the desktop resizable pane and the mobile slide-in drawer,
 // so nav items, the real/sample switch, and the footer identity never drift apart between the two.
@@ -80,23 +82,33 @@ function SidebarContent({
         )}
       </div>
       <nav className="flex-1 px-2 grid grid-cols-1 gap-0.5 content-start overflow-y-auto">
-        {nav.map(n => (
-          <button
-            key={n.id}
-            onClick={() => onNavigate(n.id)}
-            className={cn(
-              'flex items-center gap-2.5 px-2.5 py-2 md:py-[7px] text-[13.5px] md:text-[13px] rounded-sm transition-colors text-left',
-              page === n.id
-                ? 'bg-[hsl(var(--nav-text)_/_0.13)] text-[hsl(var(--nav-text))]'
-                : 'opacity-70 hover:opacity-100 hover:bg-[hsl(var(--nav-text)_/_0.06)]',
-            )}
-            title={n.label}
-          >
-            {n.icon}
-            {!compact && <span className="flex-1">{n.label}</span>}
-            {!!n.badge && <span className="text-[10px] tabular bg-[hsl(17_63%_47%)] text-white rounded-full px-1.5 py-px">{n.badge}</span>}
-          </button>
-        ))}
+        {nav.map((n, i) => {
+          const active = page === n.id
+          const newSection = n.section && n.section !== nav[i - 1]?.section
+          return (
+            <React.Fragment key={n.id}>
+              {newSection && (compact
+                ? <div className="mx-2 my-1.5 border-t border-[hsl(var(--nav-text)_/_0.12)]" />
+                : <div className="px-2.5 pt-3 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.18em] opacity-40">{n.section}</div>
+              )}
+              <button
+                onClick={() => onNavigate(n.id)}
+                style={active && n.tint ? { background: `hsl(${n.tint} / 0.16)`, borderColor: `hsl(${n.tint})` } : undefined}
+                className={cn(
+                  'flex items-center gap-2.5 px-2.5 py-2 md:py-[7px] text-[13.5px] md:text-[13px] rounded-sm transition-colors text-left border-l-[3px] border-transparent',
+                  active
+                    ? 'text-[hsl(var(--nav-text))] font-medium'
+                    : 'opacity-80 hover:opacity-100 hover:bg-[hsl(var(--nav-text)_/_0.06)]',
+                )}
+                title={n.label}
+              >
+                <span style={n.tint ? { color: `hsl(${n.tint})` } : undefined} className="shrink-0">{n.icon}</span>
+                {!compact && <span className="flex-1">{n.label}</span>}
+                {!!n.badge && <span className="text-[10px] tabular bg-[hsl(17_63%_47%)] text-white rounded-full px-1.5 py-px">{n.badge}</span>}
+              </button>
+            </React.Fragment>
+          )
+        })}
       </nav>
       {cloud && !impersonation && (
         <div className="px-3 py-3 border-t border-[hsl(var(--nav-text)_/_0.1)] grid grid-cols-1 gap-2">
@@ -225,18 +237,18 @@ function Shell({ impersonation, onImpersonate, cloud }: { impersonation?: Impers
   const collectionsOn = state.settings.features.collections
 
   const nav: NavItem[] = useMemo(() => [
-    { id: 'today', label: 'Today', icon: <LayoutDashboard className="h-4 w-4" /> },
-    { id: 'overall', label: 'Overall', icon: <CalendarDays className="h-4 w-4" /> },
-    { id: 'inbox', label: 'Inbox', icon: <InboxIcon className="h-4 w-4" />, badge: pendingCount },
-    { id: 'tasks', label: 'Tasks', icon: <ListChecks className="h-4 w-4" /> },
-    { id: 'people', label: 'People', icon: <Users className="h-4 w-4" /> },
-    { id: 'projects', label: 'Projects', icon: <FolderKanban className="h-4 w-4" /> },
-    ...(collectionsOn ? [{ id: 'collections' as Page, label: 'Collections', icon: <Archive className="h-4 w-4" /> }] : []),
-    { id: 'calendar', label: 'Calendar', icon: <CalendarRange className="h-4 w-4" /> },
-    { id: 'reports', label: 'Reports', icon: <Sparkles className="h-4 w-4" /> },
-    { id: 'history', label: 'History', icon: <History className="h-4 w-4" /> },
-    { id: 'settings', label: 'Settings', icon: <SettingsIcon className="h-4 w-4" /> },
-    ...(!impersonation && (!cloud || cloud.profile.isSuperAdmin) ? [{ id: 'admin' as Page, label: 'Admin', icon: <ShieldCheck className="h-4 w-4" /> }] : []),
+    { id: 'today', label: 'Today', section: 'Daily', tint: '40 85% 62%', icon: <LayoutDashboard className="h-4 w-4" /> },
+    { id: 'overall', label: 'Overall', section: 'Daily', tint: '205 72% 64%', icon: <CalendarDays className="h-4 w-4" /> },
+    { id: 'inbox', label: 'Inbox', section: 'Daily', tint: '14 82% 64%', icon: <InboxIcon className="h-4 w-4" />, badge: pendingCount },
+    { id: 'tasks', label: 'Tasks', section: 'Manage', tint: '150 55% 58%', icon: <ListChecks className="h-4 w-4" /> },
+    { id: 'people', label: 'People', section: 'Manage', tint: '265 62% 70%', icon: <Users className="h-4 w-4" /> },
+    { id: 'projects', label: 'Projects', section: 'Manage', tint: '220 72% 68%', icon: <FolderKanban className="h-4 w-4" /> },
+    ...(collectionsOn ? [{ id: 'collections' as Page, label: 'Collections', section: 'Manage', tint: '185 58% 56%', icon: <Archive className="h-4 w-4" /> }] : []),
+    { id: 'calendar', label: 'Calendar', section: 'Review', tint: '340 66% 68%', icon: <CalendarRange className="h-4 w-4" /> },
+    { id: 'reports', label: 'Reports', section: 'Review', tint: '48 88% 62%', icon: <Sparkles className="h-4 w-4" /> },
+    { id: 'history', label: 'History', section: 'Review', tint: '215 28% 72%', icon: <History className="h-4 w-4" /> },
+    { id: 'settings', label: 'Settings', section: 'System', tint: '220 14% 70%', icon: <SettingsIcon className="h-4 w-4" /> },
+    ...(!impersonation && (!cloud || cloud.profile.isSuperAdmin) ? [{ id: 'admin' as Page, label: 'Admin', section: 'System', tint: '0 72% 65%', icon: <ShieldCheck className="h-4 w-4" /> }] : []),
   ], [pendingCount, collectionsOn, impersonation, cloud])
 
   function quickCapture() {

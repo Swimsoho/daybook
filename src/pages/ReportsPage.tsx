@@ -10,6 +10,8 @@ import { ExportMenu } from '@/components/ExportMenu'
 import { TaskDetail, TaskDialog, TaskRow } from '@/components/tasks'
 import { ViewExport } from '@/lib/exportView'
 
+const PRI_COLOR: Record<string, string> = { P0: 'hsl(8 68% 52%)', P1: 'hsl(32 80% 48%)', P2: 'hsl(220 65% 55%)', P3: 'hsl(215 16% 56%)' }
+
 export default function ReportsPage() {
   const { state } = useStore()
   const [tab, setTab] = useState<'standard' | 'exception'>('exception')
@@ -106,13 +108,13 @@ export default function ReportsPage() {
   const needsAttention = Array.from(new Map([...overdueTasks, ...stuck, ...waitingQuiet, ...noDue].map(t => [t.id, t])).values())
   const weekTrend = doneThisWeek - donePrevWeek
 
-  const kpis: { label: string; value: React.ReactNode; sub?: string; tone?: 'good' | 'bad' | 'warn'; trend?: number; tasks: Task[]; drillTitle: string }[] = [
-    { label: 'Open tasks', value: open.length, tasks: open, drillTitle: 'All open tasks' },
-    { label: 'Overdue', value: overdueTasks.length, tone: overdueTasks.length ? 'bad' : 'good', tasks: overdueTasks, drillTitle: 'Overdue tasks' },
-    { label: 'Due this week', value: dueThisWeek.length, tone: dueThisWeek.length ? 'warn' : undefined, tasks: dueThisWeek, drillTitle: 'Due in the next 7 days' },
-    { label: 'Done this week', value: doneThisWeek, trend: weekTrend, tone: 'good', sub: 'vs last week', tasks: doneThisWeekTasks, drillTitle: 'Completed in the last 7 days' },
-    { label: 'On time (90d)', value: withDue.length ? `${onTimePct}%` : '—', tone: withDue.length ? (onTimePct >= 70 ? 'good' : 'bad') : undefined, sub: late.length ? `${late.length} late` : 'all on time', tasks: lateTasks, drillTitle: 'Completed late (last 90 days)' },
-    { label: 'Needs attention', value: needsAttention.length, tone: needsAttention.length ? 'warn' : 'good', sub: 'overdue · stuck · waiting · undated', tasks: needsAttention, drillTitle: 'Tasks needing attention' },
+  const kpis: { label: string; value: React.ReactNode; sub?: string; tone?: 'good' | 'bad' | 'warn'; trend?: number; tint: string; tasks: Task[]; drillTitle: string }[] = [
+    { label: 'Open tasks', value: open.length, tint: '220 70% 56%', tasks: open, drillTitle: 'All open tasks' },
+    { label: 'Overdue', value: overdueTasks.length, tone: overdueTasks.length ? 'bad' : 'good', tint: '8 68% 54%', tasks: overdueTasks, drillTitle: 'Overdue tasks' },
+    { label: 'Due this week', value: dueThisWeek.length, tone: dueThisWeek.length ? 'warn' : undefined, tint: '38 82% 52%', tasks: dueThisWeek, drillTitle: 'Due in the next 7 days' },
+    { label: 'Done this week', value: doneThisWeek, trend: weekTrend, tone: 'good', sub: 'vs last week', tint: '152 44% 42%', tasks: doneThisWeekTasks, drillTitle: 'Completed in the last 7 days' },
+    { label: 'On time (90d)', value: withDue.length ? `${onTimePct}%` : '—', tone: withDue.length ? (onTimePct >= 70 ? 'good' : 'bad') : undefined, tint: '185 55% 44%', sub: late.length ? `${late.length} late` : 'all on time', tasks: lateTasks, drillTitle: 'Completed late (last 90 days)' },
+    { label: 'Needs attention', value: needsAttention.length, tone: needsAttention.length ? 'warn' : 'good', tint: '265 56% 60%', sub: 'overdue · stuck · waiting · undated', tasks: needsAttention, drillTitle: 'Tasks needing attention' },
   ]
 
   return (
@@ -125,7 +127,7 @@ export default function ReportsPage() {
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {kpis.map(k => (
-            <Kpi key={k.label} label={k.label} value={k.value} sub={k.sub} tone={k.tone} trend={k.trend}
+            <Kpi key={k.label} label={k.label} value={k.value} sub={k.sub} tone={k.tone} trend={k.trend} tint={k.tint}
               onClick={() => setDrill({ title: k.drillTitle, tasks: k.tasks })} />
           ))}
         </div>
@@ -247,9 +249,9 @@ export default function ReportsPage() {
             <div className="grid grid-cols-1 gap-2">
               {byPriority.map(({ p, n }) => (
                 <button key={p} disabled={!n} onClick={() => setDrill({ title: `Open · priority ${p}`, tasks: open.filter(t => t.priority === p) })} className="flex items-center gap-2.5 text-[12.5px] text-left enabled:hover:opacity-80 disabled:cursor-default">
-                  <span className="w-10">{p}</span>
+                  <span className="w-10 font-medium" style={{ color: PRI_COLOR[p] }}>{p}</span>
                   <div className="flex-1 h-4 bg-muted overflow-hidden rounded-sm">
-                    <div className="h-full bg-[hsl(152_22%_30%)]" style={{ width: `${(n / Math.max(1, ...byPriority.map(x => x.n))) * 100}%` }} />
+                    <div className="h-full" style={{ width: `${(n / Math.max(1, ...byPriority.map(x => x.n))) * 100}%`, background: PRI_COLOR[p] }} />
                   </div>
                   <span className="tabular w-5 text-right">{n}</span>
                 </button>
@@ -361,15 +363,19 @@ export default function ReportsPage() {
 }
 
 // One headline number. Clickable when it has a drill-through; shows a trend arrow when given.
-function Kpi({ label, value, sub, tone, trend, onClick }: {
-  label: string; value: React.ReactNode; sub?: string; tone?: 'good' | 'bad' | 'warn'; trend?: number; onClick?: () => void
+function Kpi({ label, value, sub, tone, trend, tint, onClick }: {
+  label: string; value: React.ReactNode; sub?: string; tone?: 'good' | 'bad' | 'warn'; trend?: number; tint?: string; onClick?: () => void
 }) {
-  const color = tone === 'good' ? 'text-[hsl(152_35%_34%)]' : tone === 'bad' ? 'text-[hsl(8_60%_41%)]' : tone === 'warn' ? 'text-[hsl(32_70%_42%)]' : 'text-foreground'
+  // Tone (state) colors the number when present; otherwise the tile's own tint does, so the
+  // summary row reads as a colourful dashboard rather than a grid of white cards.
+  const color = tone === 'good' ? 'text-[hsl(152_35%_34%)]' : tone === 'bad' ? 'text-[hsl(8_60%_41%)]' : tone === 'warn' ? 'text-[hsl(32_70%_42%)]' : ''
   return (
     <button type="button" onClick={onClick} disabled={!onClick}
-      className="group text-left rounded-lg border border-border bg-card shadow-sm px-3.5 py-3 enabled:hover:shadow-md enabled:hover:border-border/80 disabled:cursor-default transition-shadow">
+      style={tint ? { background: `hsl(${tint} / 0.07)`, borderColor: `hsl(${tint} / 0.35)` } : undefined}
+      className="group relative overflow-hidden text-left rounded-lg border border-border bg-card shadow-sm px-3.5 py-3 pt-3.5 enabled:hover:shadow-md disabled:cursor-default transition-shadow">
+      {tint && <span className="absolute inset-x-0 top-0 h-1" style={{ background: `hsl(${tint})` }} />}
       <div className="flex items-baseline gap-1.5">
-        <span className={cn('font-display text-[26px] font-semibold tabular leading-none', color)}>{value}</span>
+        <span className={cn('font-display text-[26px] font-semibold tabular leading-none', color)} style={!color && tint ? { color: `hsl(${tint})` } : undefined}>{value}</span>
         {typeof trend === 'number' && trend !== 0 && (
           <span className={cn('text-[11px] font-medium tabular', trend > 0 ? 'text-[hsl(152_35%_36%)]' : 'text-[hsl(8_60%_45%)]')}>
             {trend > 0 ? '▲' : '▼'}{Math.abs(trend)}
