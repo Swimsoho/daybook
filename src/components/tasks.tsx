@@ -26,6 +26,7 @@ import { useCloud } from '@/lib/cloud'
 import { attachmentsAvailable, deleteAttachmentFile, fmtBytes, getAttachmentUrl, uploadAttachment } from '@/lib/attachments'
 import { printTask } from '@/lib/print'
 import { IdeasPanel } from '@/components/IdeasPanel'
+import { AnalysisDialog } from '@/components/AnalysisDialog'
 import { AreaDot, DueChip, PriorityChip } from './bits'
 
 // 15-minute time options (6am–10pm) for a friendly dropdown. Value is "HH:MM" (24h); label 12-hour.
@@ -1596,6 +1597,8 @@ export function TaskDetail({ task: taskProp, onClose, onEdit }: { task: Task | n
   const [logWait, setLogWait] = useState('')
   const [logDate, setLogDate] = useState('')
   const [showTime, setShowTime] = useState(false)
+  const cloud = useCloud()
+  const [analysis, setAnalysis] = useState<{ title: string; text: string } | null>(null)
   if (!task) return null
   const addNote = () => {
     const t = note.trim()
@@ -2017,8 +2020,26 @@ export function TaskDetail({ task: taskProp, onClose, onEdit }: { task: Task | n
               onEdit={(id, t) => updateTaskIdea(task.id, id, t)}
               onDelete={id => deleteTaskIdea(task.id, id)}
               onMakeTask={id => { const st = convertTaskIdeaToSubtask(task.id, id); if (st) toast.success(`Added subtask “${st.title.slice(0, 40)}${st.title.length > 40 ? '…' : ''}”`) }}
+              onAnalyze={async idea => {
+                if (!cloud) { toast('Analyze needs a signed-in account (it calls the AI backend).'); return }
+                const r = await cloud.analyzeIdea(idea.text, { project: task.title, outcome: task.notes })
+                if (r.error) { toast.error(r.error); return }
+                if (r.analysis) setAnalysis({ title: idea.text, text: r.analysis })
+                else toast('No analysis came back — try again')
+              }}
             />
           </div>
+          <AnalysisDialog
+            data={analysis}
+            saveLabel="Save to task notes"
+            onClose={() => setAnalysis(null)}
+            onSave={() => {
+              if (!analysis) return
+              updateTask(task.id, { notes: `${task.notes ? task.notes + '\n\n' : ''}— AI analysis · ${analysis.title} —\n${analysis.text}` })
+              toast.success('Saved to task notes')
+              setAnalysis(null)
+            }}
+          />
           <div className="mt-1">
             <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground mb-1.5">History</div>
             {/* Add a note — a running log of what transpired (e.g. "He emailed asking for a call").

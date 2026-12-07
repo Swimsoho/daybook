@@ -17,6 +17,7 @@ import { PRIORITY_SOLID } from '@/mobile/lib/colors'
 import { areaOf, dueLabel, isDone } from '@/mobile/lib/select'
 import { BottomSheet, SheetTitle } from '@/mobile/components/BottomSheet'
 import { IdeasPanel } from '@/components/IdeasPanel'
+import { AnalysisDialog } from '@/components/AnalysisDialog'
 import {
   AreaTag,
   DueLabel,
@@ -69,8 +70,10 @@ export function TaskDetailSheet({
   onSave: (id: string, patch: Partial<Task>) => void
 }) {
   const { state, addTaskIdea, updateTaskIdea, deleteTaskIdea, convertTaskIdeaToSubtask } = useStore()
+  const cloud = useCloud()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [analysis, setAnalysis] = useState<{ title: string; text: string } | null>(null)
 
   useEffect(() => {
     if (!task) return
@@ -331,8 +334,26 @@ export function TaskDetailSheet({
               onEdit={(id, t) => updateTaskIdea(task.id, id, t)}
               onDelete={id => deleteTaskIdea(task.id, id)}
               onMakeTask={id => convertTaskIdeaToSubtask(task.id, id)}
+              onAnalyze={async idea => {
+                if (!cloud) { toast('Analyze needs a signed-in account (it calls the AI backend).'); return }
+                const r = await cloud.analyzeIdea(idea.text, { project: task.title, outcome: task.notes })
+                if (r.error) { toast.error(r.error); return }
+                if (r.analysis) setAnalysis({ title: idea.text, text: r.analysis })
+                else toast('No analysis came back — try again')
+              }}
             />
           </div>
+          <AnalysisDialog
+            data={analysis}
+            saveLabel="Save to task notes"
+            onClose={() => setAnalysis(null)}
+            onSave={() => {
+              if (!analysis) return
+              onSave(task.id, { notes: `${task.notes ? task.notes + '\n\n' : ''}— AI analysis · ${analysis.title} —\n${analysis.text}` })
+              toast.success('Saved to task notes')
+              setAnalysis(null)
+            }}
+          />
 
           <TaskShare task={task} onSave={onSave} />
 
