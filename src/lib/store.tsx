@@ -170,6 +170,11 @@ export interface Store {
   updateProjectIdea: (projectId: string, ideaId: string, text: string) => void
   deleteProjectIdea: (projectId: string, ideaId: string) => void
   convertProjectIdeaToTask: (projectId: string, ideaId: string) => Task | undefined
+  // Actionable notes/ideas on a task (distinct from the audit "noted" log). Promote one to a subtask.
+  addTaskIdea: (taskId: string, text: string) => void
+  updateTaskIdea: (taskId: string, ideaId: string, text: string) => void
+  deleteTaskIdea: (taskId: string, ideaId: string) => void
+  convertTaskIdeaToSubtask: (taskId: string, ideaId: string) => Task | undefined
   // Project-scoped team (v118). A project's users are set up under the project itself, kept separate
   // from the global People/contacts list. addProjectMember appends one to project.members and
   // returns it; removeProjectMember drops it and cleans up any task assignment / ownership it held.
@@ -1081,6 +1086,34 @@ export function StoreProvider({ children, initial, onChange, fetchLatest, userNa
           }
           return { ...p, ideas: all.filter(i => !remove.has(i.id)) }
         }) }), auditEvent('deleted', 'project-idea', projectId, 'removed idea'))
+      },
+      addTaskIdea(taskId, text) {
+        const t = text.trim()
+        if (!t) return
+        const idea = { id: uid('idea'), text: t, created: today() }
+        withAudit(s => ({ ...s, tasks: s.tasks.map(x => x.id === taskId ? { ...x, ideas: [...(x.ideas ?? []), idea] } : x) }), auditEvent('noted', 'task', taskId, `idea: ${t}`))
+      },
+      updateTaskIdea(taskId, ideaId, text) {
+        const t = text.trim()
+        if (!t) return
+        withAudit(s => ({ ...s, tasks: s.tasks.map(x => x.id === taskId ? { ...x, ideas: (x.ideas ?? []).map(i => i.id === ideaId ? { ...i, text: t } : i) } : x) }), auditEvent('updated', 'task', taskId, 'edited note'))
+      },
+      deleteTaskIdea(taskId, ideaId) {
+        withAudit(s => ({ ...s, tasks: s.tasks.map(x => x.id === taskId ? { ...x, ideas: (x.ideas ?? []).filter(i => i.id !== ideaId) } : x) }), auditEvent('updated', 'task', taskId, 'removed note'))
+      },
+      convertTaskIdeaToSubtask(taskId, ideaId) {
+        const parent = state.tasks.find(t => t.id === taskId)
+        const idea = parent?.ideas?.find(i => i.id === ideaId)
+        if (!parent || !idea) return undefined
+        const sub: Task = {
+          id: uid('t'), title: idea.text, type: 'todo', areaId: parent.areaId, projectId: parent.projectId,
+          parentId: taskId, categoryIds: [], priority: 'P2', status: 'next', source: 'manual', created: today(),
+        }
+        withAudit(
+          s => ({ ...s, tasks: [...s.tasks.map(t => t.id === taskId ? { ...t, ideas: (t.ideas ?? []).filter(i => i.id !== ideaId) } : t), sub] }),
+          auditEvent('created', 'task', sub.id, `${sub.title} (subtask from note)`),
+        )
+        return sub
       },
       convertProjectIdeaToTask(projectId, ideaId) {
         const proj = state.projects.find(p => p.id === projectId)

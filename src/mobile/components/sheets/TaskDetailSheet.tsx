@@ -16,6 +16,7 @@ import { openBlockers, projectMilestones } from '@/lib/milestones'
 import { PRIORITY_SOLID } from '@/mobile/lib/colors'
 import { areaOf, dueLabel, isDone } from '@/mobile/lib/select'
 import { BottomSheet, SheetTitle } from '@/mobile/components/BottomSheet'
+import { IdeasPanel } from '@/components/IdeasPanel'
 import {
   AreaTag,
   DueLabel,
@@ -67,7 +68,7 @@ export function TaskDetailSheet({
   onSnooze: (id: string) => void
   onSave: (id: string, patch: Partial<Task>) => void
 }) {
-  const { state } = useStore()
+  const { state, addTaskIdea, updateTaskIdea, deleteTaskIdea, convertTaskIdeaToSubtask } = useStore()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
 
@@ -319,6 +320,19 @@ export function TaskDetailSheet({
           ) : (
             <p className="m-0 mb-5 text-[12.5px] italic opacity-50">No notes.</p>
           )}
+
+          <div className="mb-5">
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Ideas &amp; notes</div>
+            <IdeasPanel
+              ideas={task.ideas ?? []}
+              placeholder="Jot an idea or note for this task…"
+              makeTaskLabel="Subtask"
+              onAdd={t => addTaskIdea(task.id, t)}
+              onEdit={(id, t) => updateTaskIdea(task.id, id, t)}
+              onDelete={id => deleteTaskIdea(task.id, id)}
+              onMakeTask={id => convertTaskIdeaToSubtask(task.id, id)}
+            />
+          </div>
 
           <TaskShare task={task} onSave={onSave} />
 

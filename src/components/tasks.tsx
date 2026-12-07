@@ -25,6 +25,7 @@ import { eligibleBlockers, projectMilestones } from '@/lib/milestones'
 import { useCloud } from '@/lib/cloud'
 import { attachmentsAvailable, deleteAttachmentFile, fmtBytes, getAttachmentUrl, uploadAttachment } from '@/lib/attachments'
 import { printTask } from '@/lib/print'
+import { IdeasPanel } from '@/components/IdeasPanel'
 import { AreaDot, DueChip, PriorityChip } from './bits'
 
 // 15-minute time options (6am–10pm) for a friendly dropdown. Value is "HH:MM" (24h); label 12-hour.
@@ -1581,7 +1582,7 @@ function TaskShare({ task }: { task: Task }) {
 // ---------- Task detail sheet (with per-item history) ----------
 
 export function TaskDetail({ task: taskProp, onClose, onEdit }: { task: Task | null; onClose: () => void; onEdit: (t: Task) => void }) {
-  const { state, completeTask, calledFollowUp, snoozeTask, updateTask, dropTask, noteTask, addProject, moveTaskToTracker, reinsertTasks, deleteEntries } = useStore()
+  const { state, completeTask, calledFollowUp, snoozeTask, updateTask, dropTask, noteTask, addProject, moveTaskToTracker, reinsertTasks, deleteEntries, addTaskIdea, updateTaskIdea, deleteTaskIdea, convertTaskIdeaToSubtask } = useStore()
   // Always read the LIVE task from the store — the `task` passed in is a snapshot from when the
   // panel opened, so without this, changes made here (Type, Priority, Status, Move-to) wouldn't
   // visibly update the buttons/labels until the panel was closed and reopened.
@@ -2007,7 +2008,19 @@ export function TaskDetail({ task: taskProp, onClose, onEdit }: { task: Task | n
             </div>
           )}
           <div className="mt-1">
-            <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground mb-1.5">Notes &amp; history</div>
+            <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground mb-1.5">Ideas &amp; notes</div>
+            <IdeasPanel
+              ideas={task.ideas ?? []}
+              placeholder="Jot an idea or note for this task… (Enter to add)"
+              makeTaskLabel="Subtask"
+              onAdd={t => addTaskIdea(task.id, t)}
+              onEdit={(id, t) => updateTaskIdea(task.id, id, t)}
+              onDelete={id => deleteTaskIdea(task.id, id)}
+              onMakeTask={id => { const st = convertTaskIdeaToSubtask(task.id, id); if (st) toast.success(`Added subtask “${st.title.slice(0, 40)}${st.title.length > 40 ? '…' : ''}”`) }}
+            />
+          </div>
+          <div className="mt-1">
+            <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground mb-1.5">History</div>
             {/* Add a note — a running log of what transpired (e.g. "He emailed asking for a call").
                 Saved straight into the timeline below so the story of the task stays in one place. */}
             {!done && (

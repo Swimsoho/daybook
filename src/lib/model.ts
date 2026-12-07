@@ -182,6 +182,9 @@ export interface Task {
   waitingOn?: string
   waitingSince?: string
   attachments?: TaskAttachment[]
+  // Actionable notes/ideas jotted on the task (distinct from the audit "noted" log and the standing
+  // `notes` text). Each can be kept as an idea or promoted to a subtask. Reuses ProjectIdea.
+  ideas?: ProjectIdea[]
   created: string
   completedAt?: string
   droppedReason?: string
