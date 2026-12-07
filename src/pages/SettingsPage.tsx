@@ -15,6 +15,7 @@ import { actionUsage, categoryUsage, composeLunchCheckinText, composeMorningBrie
 import { Cloud } from '@/lib/cloud'
 import { THEMES } from '@/lib/themes'
 import { backupSummary, exportData, parseBackup } from '@/lib/backup'
+import { planStatus, FREE_FEATURES, PRO_FEATURES, PRO_PRICE_MONTHLY } from '@/lib/entitlements'
 import type { AppState } from '@/lib/model'
 
 const COLUMN_TYPE_LABELS: Record<ColumnType, string> = {
@@ -1088,6 +1089,10 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
           ))}
         </Section>
 
+        <Section cat="features" title="Daybook Pro" sub="Your plan — a 7-day free trial with everything, then Free (basics) or Pro.">
+          <ProSection />
+        </Section>
+
         <Section cat="features" title="Backup & restore your data" sub="Your safety net — download a copy anytime, or restore from one.">
           <p className="text-[12.5px] text-muted-foreground leading-relaxed">
             Export downloads your whole workspace — every task, project, contact and collection — as a
@@ -1142,6 +1147,51 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
       </div>
       </div>
       </SettingsCatCtx.Provider>
+    </div>
+  )
+}
+
+// Daybook Pro — plan status + Free vs Pro feature lists + upgrade. While subscriptions aren't yet
+// enforced (pre-store-launch, see entitlements.ts), "Go Pro" is a soft unlock and the Preview row
+// lets you see each plan state; both become real purchases/management when billing is wired.
+function ProSection() {
+  const { state, updateSettings } = useStore()
+  const st = planStatus(state)
+  const statusLine =
+    st.plan === 'pro' ? 'You’re on Daybook Pro — full access.'
+    : st.plan === 'trial' ? (st.active ? `Free trial — ${st.trialDaysLeft} day${st.trialDaysLeft === 1 ? '' : 's'} left, full access.` : 'Your free trial has ended — upgrade for AI & integrations.')
+    : 'Free plan — basic features.'
+  return (
+    <div className="grid gap-3">
+      <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-[13px] font-medium">{statusLine}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-md border border-border p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Free</div>
+          <ul className="grid gap-1 text-[12.5px] text-foreground/90">
+            {FREE_FEATURES.map(f => <li key={f} className="flex gap-1.5"><Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[hsl(152_30%_40%)]" />{f}</li>)}
+          </ul>
+        </div>
+        <div className="rounded-md border border-primary/40 bg-primary/5 p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-primary mb-1.5">Pro · {PRO_PRICE_MONTHLY}/mo</div>
+          <ul className="grid gap-1 text-[12.5px] text-foreground/90">
+            {PRO_FEATURES.map(f => <li key={f} className="flex gap-1.5"><Check className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary" />{f}</li>)}
+          </ul>
+        </div>
+      </div>
+      {st.plan !== 'pro' ? (
+        <Button className="h-9 w-fit" onClick={() => { updateSettings({ plan: 'pro' }); toast.success('You’re on Daybook Pro — billing connects when the app launches on the stores.') }}>
+          Go Pro — {PRO_PRICE_MONTHLY}/month
+        </Button>
+      ) : (
+        <p className="text-[12px] text-muted-foreground">Manage or cancel anytime from the App Store / Google Play once the app is published.</p>
+      )}
+      <p className="text-[11px] text-muted-foreground">New accounts get a 7-day free trial with everything. Billing is handled by the app store at launch — there’s no charge yet.</p>
+      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <span>Preview:</span>
+        {(['trial', 'free', 'pro'] as const).map(p => (
+          <button key={p} type="button" onClick={() => updateSettings(p === 'trial' ? { plan: 'trial', trialStarted: new Date().toISOString().slice(0, 10) } : { plan: p })} className="rounded border border-border px-1.5 py-0.5 capitalize hover:bg-accent">{p}</button>
+        ))}
+      </div>
     </div>
   )
 }

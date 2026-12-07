@@ -478,6 +478,8 @@ export function seedState(): AppState {
     ],
     settings: {
       theme: 'linen',
+      plan: 'trial',
+      trialStarted: T,
       priorityScheme: 'p',
       eisenhower: false,
       dailyCapacity: 6,

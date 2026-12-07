@@ -426,6 +426,10 @@ export interface Settings {
   // A random token that powers the public calendar subscribe feed (calendar-feed Edge Function).
   // Set when the user creates the link in Settings → Calendar sync; cleared to turn it off.
   calendarFeedToken?: string
+  // Subscription plan. 'trial' = 7-day full-access trial (see trialStarted); 'free' = basic only;
+  // 'pro' = $4.99/mo, everything. Undefined on older accounts (grandfathered to full access).
+  plan?: 'trial' | 'free' | 'pro'
+  trialStarted?: string
   features: {
     whatsapp: boolean
     emailForward: boolean
