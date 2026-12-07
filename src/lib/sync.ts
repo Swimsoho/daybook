@@ -163,6 +163,27 @@ export function mergeStates(base: AppState | null, mine: AppState, theirs: AppSt
     const t = (theirs[key] ?? []) as Record_[]
     ;(merged as unknown as Record<string, unknown>)[key] = mergeCollection(b, m, t)
   }
+
+  // Projects carry id-bearing sub-lists (ideas, documents, members) *inside* the project record.
+  // The per-record merge above is atomic, so a second edit to the same project (another tab, phone
+  // vs laptop, a reload mid-save) would overwrite ideas/docs/members someone had just added. Merge
+  // those sub-lists with the same three-way rule so additions on either side always survive — this
+  // is what stopped project ideas silently vanishing.
+  const baseP = byId(base.projects)
+  const mineP = byId(mine.projects)
+  const theirsP = byId(theirs.projects)
+  merged.projects = (merged.projects ?? []).map(p => {
+    const bp = baseP.get(p.id)
+    const mp = mineP.get(p.id)
+    const tp = theirsP.get(p.id)
+    return {
+      ...p,
+      ideas: mergeCollection(bp?.ideas ?? [], mp?.ideas ?? [], tp?.ideas ?? []),
+      documents: mergeCollection(bp?.documents ?? [], mp?.documents ?? [], tp?.documents ?? []),
+      members: mergeCollection(bp?.members ?? [], mp?.members ?? [], tp?.members ?? []),
+    }
+  })
+
   merged.settings = mergeSettings(base.settings, mine.settings, theirs.settings)
   merged.audit = mergeAudit(mine.audit, theirs.audit)
   return merged

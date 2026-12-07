@@ -180,6 +180,38 @@ describe('the audit trail', () => {
   })
 })
 
+describe('project ideas (sub-list merge)', () => {
+  const addIdea = (s: AppState, pid: string, idea: { id: string; text: string; created: string }): AppState => ({
+    ...s,
+    projects: s.projects.map(p => (p.id === pid ? { ...p, ideas: [...(p.ideas ?? []), idea] } : p)),
+  })
+
+  it('keeps an idea added on one device when the other edits the same project', () => {
+    const base = seedState()
+    const pid = base.projects[0].id
+    // laptop adds an idea to the project
+    const theirs = addIdea(clone(base), pid, { id: 'idea_x', text: 'Sponsor outreach', created: '2026-01-02' })
+    // phone edits the SAME project (notes) without the idea, and saves second — this used to clobber it
+    const mine = { ...clone(base), projects: clone(base).projects.map(p => (p.id === pid ? { ...p, notes: 'phone note' } : p)) }
+
+    const merged = mergeStates(base, mine, theirs)
+    const p = merged.projects.find(x => x.id === pid)!
+    expect((p.ideas ?? []).some(i => i.id === 'idea_x')).toBe(true)
+  })
+
+  it('keeps ideas added on both devices', () => {
+    const base = seedState()
+    const pid = base.projects[0].id
+    const mine = addIdea(clone(base), pid, { id: 'idea_a', text: 'A', created: '2026-01-02' })
+    const theirs = addIdea(clone(base), pid, { id: 'idea_b', text: 'B', created: '2026-01-02' })
+
+    const merged = mergeStates(base, mine, theirs)
+    const ids = new Set((merged.projects.find(x => x.id === pid)!.ideas ?? []).map(i => i.id))
+    expect(ids.has('idea_a')).toBe(true)
+    expect(ids.has('idea_b')).toBe(true)
+  })
+})
+
 describe('no baseline', () => {
   it('prefers the server copy rather than overwriting with ours', () => {
     // Without a base we cannot tell our changes from theirs. Losing our unsaved,
