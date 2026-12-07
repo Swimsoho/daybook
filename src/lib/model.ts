@@ -29,6 +29,9 @@ export interface ProjectIdea {
   id: string
   text: string
   created: string
+  // Brainstormed follow-ons point at the idea they were expanded from, so they nest under it and
+  // ride along as sub-items when the parent is promoted to a task.
+  parentId?: string
 }
 
 export interface Project {

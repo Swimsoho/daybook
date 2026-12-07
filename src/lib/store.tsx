@@ -164,7 +164,9 @@ export interface Store {
   addProject: (p: Partial<AppState['projects'][0]> & { name: string; areaId: string }) => AppState['projects'][0]
   updateProject: (id: string, patch: Partial<AppState['projects'][0]>) => void
   // Per-project brainstorm: add an idea, remove one, or promote one into a task on that project.
-  addProjectIdea: (projectId: string, text: string) => void
+  addProjectIdea: (projectId: string, text: string, parentId?: string) => void
+  // Brainstorm result: attach several follow-on ideas as children of the idea they came from.
+  addBrainstormedIdeas: (projectId: string, parentId: string, texts: string[]) => void
   updateProjectIdea: (projectId: string, ideaId: string, text: string) => void
   deleteProjectIdea: (projectId: string, ideaId: string) => void
   convertProjectIdeaToTask: (projectId: string, ideaId: string) => Task | undefined
@@ -1043,11 +1045,24 @@ export function StoreProvider({ children, initial, onChange, fetchLatest, userNa
       updateProject(id, patch) {
         withAudit(s => ({ ...s, projects: s.projects.map(pr => pr.id === id ? { ...pr, ...patch, lastActivity: today() } : pr) }), auditEvent('updated', 'project', id, Object.keys(patch).join(', ') + ' changed'))
       },
-      addProjectIdea(projectId, text) {
+      addProjectIdea(projectId, text, parentId) {
         const t = text.trim()
         if (!t) return
-        const idea = { id: uid('idea'), text: t, created: today() }
+        const idea = { id: uid('idea'), text: t, created: today(), ...(parentId ? { parentId } : {}) }
         withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: [...(p.ideas ?? []), idea], lastActivity: today() } : p) }), auditEvent('created', 'project-idea', projectId, `idea: ${t}`))
+      },
+      addBrainstormedIdeas(projectId, parentId, texts) {
+        const clean = texts.map(t => t.trim()).filter(Boolean)
+        if (!clean.length) return
+        const kids = clean.map(t => ({ id: uid('idea'), text: t, created: today(), parentId }))
+        withAudit(s => ({ ...s, projects: s.projects.map(p => {
+          if (p.id !== projectId) return p
+          const all = p.ideas ?? []
+          const idx = all.findIndex(i => i.id === parentId)
+          // insert the children right after their parent so they read as a group
+          const next = idx >= 0 ? [...all.slice(0, idx + 1), ...kids, ...all.slice(idx + 1)] : [...all, ...kids]
+          return { ...p, ideas: next, lastActivity: today() }
+        }) }), auditEvent('created', 'project-idea', projectId, `brainstormed ${kids.length} follow-on idea${kids.length > 1 ? 's' : ''}`))
       },
       updateProjectIdea(projectId, ideaId, text) {
         const t = text.trim()
@@ -1055,24 +1070,43 @@ export function StoreProvider({ children, initial, onChange, fetchLatest, userNa
         withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).map(i => i.id === ideaId ? { ...i, text: t } : i) } : p) }), auditEvent('updated', 'project-idea', projectId, 'edited idea'))
       },
       deleteProjectIdea(projectId, ideaId) {
-        withAudit(s => ({ ...s, projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).filter(i => i.id !== ideaId) } : p) }), auditEvent('deleted', 'project-idea', projectId, 'removed idea'))
+        withAudit(s => ({ ...s, projects: s.projects.map(p => {
+          if (p.id !== projectId) return p
+          const all = p.ideas ?? []
+          // remove the idea and every follow-on nested under it
+          const remove = new Set([ideaId])
+          for (let changed = true; changed;) {
+            changed = false
+            for (const i of all) if (i.parentId && remove.has(i.parentId) && !remove.has(i.id)) { remove.add(i.id); changed = true }
+          }
+          return { ...p, ideas: all.filter(i => !remove.has(i.id)) }
+        }) }), auditEvent('deleted', 'project-idea', projectId, 'removed idea'))
       },
       convertProjectIdeaToTask(projectId, ideaId) {
         const proj = state.projects.find(p => p.id === projectId)
-        const idea = proj?.ideas?.find(i => i.id === ideaId)
+        const all = proj?.ideas ?? []
+        const idea = all.find(i => i.id === ideaId)
         if (!proj || !idea) return undefined
-        // Create the task on this project, then drop the idea — one promotion, both in the audit log.
+        // Any brainstormed follow-ons under this idea (recursively) ride along as the task's subtasks.
+        const descendants: typeof all = []
+        const collect = (pid: string) => { for (const c of all.filter(i => i.parentId === pid)) { descendants.push(c); collect(c.id) } }
+        collect(ideaId)
         const task: Task = {
           id: uid('t'), title: idea.text, type: 'todo', areaId: proj.areaId, projectId,
           categoryIds: [], priority: 'P2', status: 'next', source: 'manual', created: today(),
         }
+        const subtasks: Task[] = descendants.map(d => ({
+          id: uid('t'), title: d.text, type: 'todo', areaId: proj.areaId, projectId, parentId: task.id,
+          categoryIds: [], priority: 'P2', status: 'next', source: 'manual', created: today(),
+        }))
+        const removeIds = new Set([ideaId, ...descendants.map(d => d.id)])
         withAudit(
           s => ({
             ...s,
-            tasks: [...s.tasks, task],
-            projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).filter(i => i.id !== ideaId), lastActivity: today() } : p),
+            tasks: [...s.tasks, task, ...subtasks],
+            projects: s.projects.map(p => p.id === projectId ? { ...p, ideas: (p.ideas ?? []).filter(i => !removeIds.has(i.id)), lastActivity: today() } : p),
           }),
-          auditEvent('created', 'task', task.id, `${task.title} (from idea)`),
+          auditEvent('created', 'task', task.id, `${task.title} (from idea${subtasks.length ? ` + ${subtasks.length} item${subtasks.length > 1 ? 's' : ''}` : ''})`),
         )
         return task
       },
