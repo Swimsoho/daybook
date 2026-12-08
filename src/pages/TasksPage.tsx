@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowUpDown, CalendarClock, Check, Download, FileUp, FolderKanban, Mail, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpDown, CalendarClock, Check, Download, FileUp, FolderKanban, Mail, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
+  DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import {
@@ -17,7 +18,7 @@ import { realProjectIdSet } from '@/lib/projects'
 import { ClearFiltersButton, DueChip, EmptyNote, PriorityChip } from '@/components/bits'
 import { ExportMenu } from '@/components/ExportMenu'
 import { ViewExport } from '@/lib/exportView'
-import { NewFromEmailDialog, QuickAdd, TaskDetail, TaskDialog, TaskRow } from '@/components/tasks'
+import { NewFromEmailDialog, QuickAdd, scheduleOptions, TaskDetail, TaskDialog, TaskRow } from '@/components/tasks'
 import { ColumnDropdown, SPREADSHEET_ACCEPT, downloadXlsxTemplateWithDropdowns, parseSpreadsheetFile } from '@/lib/xlsxTemplate'
 import { useIsMobile } from '@/mobile/lib/useIsMobile'
 
@@ -927,10 +928,50 @@ export function TaskListTable({ tasks, selected, onToggleSelect, onOpen, hideAre
                 <td className={cn('py-1.5 whitespace-nowrap', compact ? 'px-2' : 'px-2.5')}><DueChip due={t.due} /></td>
                 {!compact && (
                   <td className="px-2 py-1.5 whitespace-nowrap text-right">
-                    <div className="inline-flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                      <button title="Move to Today" onClick={() => qaDue(t, today(), 'Today')} className="h-6 px-1.5 text-[10.5px] rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground">Today</button>
-                      <button title="Move to Tomorrow" onClick={() => qaDue(t, addDays(today(), 1), 'Tomorrow')} className="h-6 px-1.5 text-[10.5px] rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground">Tmrw</button>
-                      <button title="Delete permanently (undo available)" onClick={() => qaDelete(t)} className="h-6 w-6 grid place-items-center rounded-sm border border-border bg-background hover:bg-[hsl(8_60%_41%_/_0.1)] text-muted-foreground hover:text-[hsl(8_60%_41%)]"><Trash2 className="h-3 w-3" /></button>
+                    {/* Always-visible compact menu — a hover-only strip read as an empty column and
+                        ran off the right edge. One narrow trigger holds due/move/delete, no overflow. */}
+                    <div className="inline-flex items-center gap-1 justify-end">
+                      <button title="Due today" onClick={() => qaDue(t, today(), 'Today')} className="h-6 px-1.5 text-[10.5px] rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground opacity-60 group-hover:opacity-100 transition-opacity">Today</button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button title="Task actions" className="h-6 w-6 inline-grid place-items-center rounded-sm border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"><MoreHorizontal className="h-3.5 w-3.5" /></button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48">
+                          <DropdownMenuSub>
+                            <DropdownMenuSubTrigger><CalendarClock className="h-3.5 w-3.5 mr-2" />Set due</DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent>
+                              {scheduleOptions().map(o => (
+                                <DropdownMenuItem key={o.label} onClick={() => qaDue(t, addDays(today(), o.days), o.label)}>{o.label}</DropdownMenuItem>
+                              ))}
+                              <DropdownMenuItem onClick={() => { updateTask(t.id, { due: undefined }, 'due date cleared'); toast('Due date cleared') }}><span className="text-muted-foreground">Clear due date</span></DropdownMenuItem>
+                            </DropdownMenuSubContent>
+                          </DropdownMenuSub>
+                          <DropdownMenuSub>
+                            <DropdownMenuSubTrigger><FolderKanban className="h-3.5 w-3.5 mr-2" />Move to</DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                              <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">Area</DropdownMenuLabel>
+                              {state.areas.filter(a => a.active).map(a => (
+                                <DropdownMenuItem key={a.id} onClick={() => { updateTask(t.id, { areaId: a.id, projectId: undefined }, `moved to ${a.name}`); toast(`Moved to ${a.name}`) }}>
+                                  <span className="h-2 w-2 rounded-full mr-2 shrink-0" style={{ background: a.color }} /><span className="truncate">{a.name}</span>
+                                </DropdownMenuItem>
+                              ))}
+                              <DropdownMenuSeparator />
+                              <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">Project</DropdownMenuLabel>
+                              <DropdownMenuItem onClick={() => { updateTask(t.id, { projectId: undefined }, 'removed from project'); toast('No project') }}><span className="text-muted-foreground">No project</span></DropdownMenuItem>
+                              {state.projects.filter(p => p.kind !== 'label' && (p.status === 'active' || p.status === 'on-hold')).map(p => {
+                                const pa = state.areas.find(a => a.id === p.areaId)
+                                return (
+                                  <DropdownMenuItem key={p.id} onClick={() => { updateTask(t.id, { projectId: p.id, areaId: p.areaId }, `moved to project ${p.name}`); toast(`Moved to ${p.name}`) }}>
+                                    <span className="h-2 w-2 rounded-full mr-2 shrink-0" style={{ background: pa?.color }} /><span className="truncate">{p.name}</span>
+                                  </DropdownMenuItem>
+                                )
+                              })}
+                            </DropdownMenuSubContent>
+                          </DropdownMenuSub>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onClick={() => qaDelete(t)} className="text-[hsl(8_60%_41%)]"><Trash2 className="h-3.5 w-3.5 mr-2" />Delete</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </td>
                 )}

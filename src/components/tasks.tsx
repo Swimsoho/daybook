@@ -371,7 +371,7 @@ function dueDayOffset(targetDow: number, forceForward: boolean): number {
   const raw = (targetDow - dow + 7) % 7
   return forceForward ? (raw || 7) : raw
 }
-function scheduleOptions(): { label: string; days: number }[] {
+export function scheduleOptions(): { label: string; days: number }[] {
   return [
     { label: 'Today', days: 0 },
     { label: 'Tomorrow', days: 1 },
