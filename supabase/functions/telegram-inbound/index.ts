@@ -1,17 +1,12 @@
-// Receives inbound Telegram Bot updates and files them as a pending Capture on whichever
-// account has registered the sender's chat ID (Settings > Telegram & Slack). Deployed as a
+// Receives inbound Telegram Bot updates and files them as a pending Capture on the account that
+// owns the bot. Each user connects THEIR OWN bot (Settings → Integrations → Telegram, which calls
+// telegram-connect to validate the token + set this webhook with a per-user secret). Deployed as a
 // public Supabase Edge Function (verify_jwt: false) — Telegram can't send a Supabase JWT.
 //
-// Setup (Craig does this once, outside of Daybook):
-//   1. Message @BotFather on Telegram, /newbot, get a bot token.
-//   2. Add it as the TELEGRAM_BOT_TOKEN secret: Supabase dashboard > Edge Functions > Manage secrets.
-//   3. Also set a TELEGRAM_WEBHOOK_SECRET (any random string you make up) as a secret — this
-//      guards the webhook, since Telegram doesn't sign requests the way Twilio does.
-//   4. Point Telegram at this function by calling, once:
-//      https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<project-ref>.supabase.co/functions/v1/telegram-inbound&secret_token=<TELEGRAM_WEBHOOK_SECRET>
-//
-// First message from an unregistered chat gets a reply with its chat ID, to paste into
-// Settings > Telegram & Slack > Telegram chat ID.
+// Routing: Telegram echoes the per-user secret_token back in the X-Telegram-Bot-Api-Secret-Token
+// header on every update; we match it to the profile that stored it, and reply with that profile's
+// own bot token. No shared bot, no chat-ID pasting — the user's chat ID is captured automatically
+// on their first message (for proactive morning-brief pushes).
 //
 // Routing: every message runs through the same keyword-based "simulated AI router" the
 // in-app quick-capture box uses (see routeCaptureServer below), so it isn't always filed as
@@ -272,9 +267,8 @@ function routeCaptureServer(text: string, state: RouterState) {
 // composeMorningHtml. We update that one task in the account's workspace_state and answer the tap
 // with a short confirmation toast. We only ever write when we found the task in a non-empty tasks
 // array and we spread the whole existing state, so nothing else in the blob is touched.
-async function handleCallback(cb: Record<string, any>, botToken: string) {
+async function handleCallback(cb: Record<string, any>, botToken: string, profId: string, admin: ReturnType<typeof createClient>) {
   const cbId = cb?.id
-  const chatId = cb?.message?.chat?.id
   const data: string = cb?.data ?? ''
   const sep = data.indexOf(':')
   const action = sep >= 0 ? data.slice(0, sep) : ''
@@ -285,12 +279,9 @@ async function handleCallback(cb: Record<string, any>, botToken: string) {
       body: JSON.stringify({ callback_query_id: cbId, text }),
     }).catch(() => {})
 
-  if (!chatId || !taskId) { await answer('Sorry — couldn’t read that button.'); return new Response('ok') }
+  if (!taskId) { await answer('Sorry — couldn’t read that button.'); return new Response('ok') }
 
-  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-  const { data: prof } = await admin.from('profiles').select('id').eq('telegram_chat_id', String(chatId)).maybeSingle()
-  if (!prof) { await answer('This chat isn’t linked to a Daybook account.'); return new Response('ok') }
-  const { data: ws } = await admin.from('workspaces').select('id').eq('owner_id', prof.id).eq('kind', 'real').maybeSingle()
+  const { data: ws } = await admin.from('workspaces').select('id').eq('owner_id', profId).eq('kind', 'real').maybeSingle()
   if (!ws) { await answer('No account found.'); return new Response('ok') }
   const { data: row } = await admin.from('workspace_state').select('data').eq('workspace_id', ws.id).maybeSingle()
   const state = (row?.data ?? {}) as Record<string, unknown>
@@ -319,33 +310,34 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 })
 
   try {
-    const webhookSecret = Deno.env.get('TELEGRAM_WEBHOOK_SECRET')
-    const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN')
-    if (!webhookSecret || !botToken) return new Response('Server not configured', { status: 500 })
+    const secret = req.headers.get('X-Telegram-Bot-Api-Secret-Token') ?? ''
+    if (!secret) return new Response('Invalid secret token', { status: 403 })
 
-    if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== webhookSecret) {
-      return new Response('Invalid secret token', { status: 403 })
-    }
+    const url = Deno.env.get('SUPABASE_URL')!
+    const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+
+    // Whose bot is this? Matched by the per-user webhook secret Telegram echoes back on every update.
+    const { data: prof } = await admin.from('profiles')
+      .select('id, name, telegram_bot_token, telegram_chat_id')
+      .eq('telegram_webhook_secret', secret).maybeSingle()
+    if (!prof?.telegram_bot_token) return new Response('Unknown webhook', { status: 403 })
+    const botToken = prof.telegram_bot_token as string
 
     const update = await req.json()
     const cb = update?.callback_query
-    if (cb) return await handleCallback(cb, botToken) // a tap on a digest action button
+    if (cb) return await handleCallback(cb, botToken, prof.id as string, admin) // a tap on a digest action button
     const msg = update?.message
     const chatId: number | undefined = msg?.chat?.id
     const text: string = (msg?.text ?? '').trim()
     if (!chatId) return new Response('ok') // non-message update (edited_message, etc.) — nothing to do
 
-    if (!text) {
-      await sendTelegram(botToken, chatId, `Nothing to file — that message had no text. Your chat ID is ${chatId}.`)
-      return new Response('ok')
+    // Capture this chat id the first time we see it, so proactive pushes (morning brief) can reach it.
+    if (String(prof.telegram_chat_id ?? '') !== String(chatId)) {
+      await admin.from('profiles').update({ telegram_chat_id: String(chatId) }).eq('id', prof.id)
     }
 
-    const url = Deno.env.get('SUPABASE_URL')!
-    const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-
-    const { data: prof } = await admin.from('profiles').select('id, name').eq('telegram_chat_id', String(chatId)).maybeSingle()
-    if (!prof) {
-      await sendTelegram(botToken, chatId, `This chat isn't registered with any Daybook account yet. Your chat ID is ${chatId} — paste it into Settings > Telegram & Slack > Telegram chat ID, then message me again.`)
+    if (!text) {
+      await sendTelegram(botToken, chatId, 'Nothing to file — that message had no text.')
       return new Response('ok')
     }
 

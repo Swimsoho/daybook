@@ -17,7 +17,12 @@ export interface CloudProfile {
   status: 'active' | 'invited' | 'suspended'
   phone?: string
   telegramChatId?: string
+  telegramBotUsername?: string
+  telegramConnected?: boolean
   slackUserId?: string
+  aiProvider?: string
+  aiModel?: string
+  aiKeySet?: boolean
 }
 
 export interface PortalHandle {
@@ -90,7 +95,14 @@ export interface Cloud {
   setPassword: (pw: string) => Promise<string | null>
   setPhone: (phone: string) => Promise<string | null>
   setTelegramChatId: (id: string) => Promise<string | null>
+  // Connect/disconnect the user's OWN Telegram bot (token from @BotFather). connect validates the
+  // token + auto-sets its webhook server-side (telegram-connect); returns the bot's @username.
+  connectTelegramBot: (botToken: string) => Promise<{ username?: string; error?: string }>
+  disconnectTelegramBot: () => Promise<string | null>
   setSlackUserId: (id: string) => Promise<string | null>
+  // Store/clear the user's own AI provider + key (Grok / OpenAI / Anthropic) so AI features run on it.
+  setAIKey: (provider: string, apiKey: string, model?: string) => Promise<string | null>
+  clearAIKey: () => Promise<string | null>
   sendTestMessage: (channel: 'telegram' | 'slack', text?: string) => Promise<string | null>
   shareTask: (task: { id: string; title: string; notes?: string; due?: string }) => Promise<{ token?: string; error?: string }>
   shareProject: (projectId: string) => Promise<{ token?: string; error?: string }>
@@ -765,6 +777,8 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
       const p: CloudProfile = {
         id: prof.id, email: prof.email, name: prof.name, role: prof.role, isSuperAdmin: prof.is_super_admin, status: prof.status,
         phone: prof.phone ?? undefined, telegramChatId: prof.telegram_chat_id ?? undefined, slackUserId: prof.slack_user_id ?? undefined,
+        telegramBotUsername: prof.telegram_bot_username ?? undefined, telegramConnected: !!prof.telegram_bot_token,
+        aiProvider: prof.ai_provider ?? undefined, aiModel: prof.ai_model ?? undefined, aiKeySet: !!prof.ai_api_key,
       }
       const loadedStates: Record<string, AppState> = {}
       for (const ws of wss as WorkspaceRow[]) {
@@ -820,11 +834,41 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
       setProfile(p => p && { ...p, telegramChatId: trimmed || undefined })
       return null
     },
+    connectTelegramBot: async botToken => {
+      const { data, error } = await supabase!.functions.invoke('telegram-connect', { body: { botToken: botToken.trim() } })
+      if (error) return { error: error.message }
+      if (data?.error) return { error: data.error as string }
+      const username = data?.username as string | undefined
+      setProfile(p => p && { ...p, telegramConnected: true, telegramBotUsername: username })
+      return { username }
+    },
+    disconnectTelegramBot: async () => {
+      const { data, error } = await supabase!.functions.invoke('telegram-connect', { body: { disconnect: true } })
+      if (error) return error.message
+      if (data?.error) return data.error as string
+      setProfile(p => p && { ...p, telegramConnected: false, telegramBotUsername: undefined })
+      return null
+    },
     setSlackUserId: async id => {
       const trimmed = id.trim()
       const { error } = await supabase!.from('profiles').update({ slack_user_id: trimmed || null }).eq('id', profile.id)
       if (error) return error.message
       setProfile(p => p && { ...p, slackUserId: trimmed || undefined })
+      return null
+    },
+    setAIKey: async (provider, apiKey, model) => {
+      const key = apiKey.trim()
+      const { error } = await supabase!.from('profiles')
+        .update({ ai_provider: provider || null, ai_api_key: key || null, ai_model: model?.trim() || null })
+        .eq('id', profile.id)
+      if (error) return error.message
+      setProfile(p => p && { ...p, aiProvider: provider || undefined, aiModel: model?.trim() || undefined, aiKeySet: !!key })
+      return null
+    },
+    clearAIKey: async () => {
+      const { error } = await supabase!.from('profiles').update({ ai_provider: null, ai_api_key: null, ai_model: null }).eq('id', profile.id)
+      if (error) return error.message
+      setProfile(p => p && { ...p, aiProvider: undefined, aiModel: undefined, aiKeySet: false })
       return null
     },
     // Calls the send-message Edge Function with the caller's own session — the function

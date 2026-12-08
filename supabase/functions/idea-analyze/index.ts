@@ -5,8 +5,7 @@
 //
 // Called via supabase.functions.invoke('idea-analyze', { body: { idea, project, outcome } }).
 
-const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
-const MODEL = Deno.env.get('RESEARCH_MODEL') || 'claude-haiku-4-5'
+import { resolveUserAI, callLLM } from '../_shared/llm.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -19,9 +18,6 @@ function json(body: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
-  if (!ANTHROPIC_KEY) {
-    return json({ error: 'Analyze needs an Anthropic API key. Set the ANTHROPIC_API_KEY Edge Function secret.' }, 200)
-  }
 
   let body: any = {}
   try { body = await req.json() } catch { /* empty */ }
@@ -48,20 +44,8 @@ What could kill it, and the cheapest test to de-risk it.
 
 Keep the whole thing under ~320 words. Markdown only, start at the first heading, no preamble.`
 
-  let resp: any
-  try {
-    resp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 1100, messages: [{ role: 'user', content: prompt }] }),
-    }).then(r => r.json())
-  } catch (e) {
-    return json({ error: `Analyze service unreachable: ${String((e as Error).message ?? e)}` }, 200)
-  }
-  if (resp?.error) return json({ error: `Analyze service error: ${resp.error?.message ?? JSON.stringify(resp.error)}` }, 200)
-
-  const blocks: any[] = Array.isArray(resp?.content) ? resp.content : []
-  const text = blocks.filter(b => b?.type === 'text').map(b => String(b.text ?? '')).join('').trim()
+  const { text = '', error } = await callLLM(await resolveUserAI(req), prompt, 1100)
+  if (error) return json({ error: `Analyze service error: ${error}` }, 200)
   if (!text) return json({ ok: false, error: 'No analysis came back — try again.' }, 200)
   return json({ ok: true, analysis: text })
 })

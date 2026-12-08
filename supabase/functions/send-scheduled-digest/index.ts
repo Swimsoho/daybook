@@ -172,12 +172,11 @@ Deno.serve(async (req) => {
 
   const url = Deno.env.get('SUPABASE_URL')!
   const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-  const telegramToken = Deno.env.get('TELEGRAM_BOT_TOKEN')
   const slackToken = Deno.env.get('SLACK_BOT_TOKEN')
 
   const { data: profiles } = await admin
     .from('profiles')
-    .select('id, name, telegram_chat_id, slack_user_id')
+    .select('id, name, telegram_chat_id, telegram_bot_token, slack_user_id')
     .or('telegram_chat_id.not.is.null,slack_user_id.not.is.null')
 
   let sent = 0
@@ -216,7 +215,7 @@ Deno.serve(async (req) => {
 
       if (!html || !patch) continue
 
-      if (prof.telegram_chat_id && telegramToken) await sendTelegram(telegramToken, prof.telegram_chat_id, html, keyboard)
+      if (prof.telegram_chat_id && prof.telegram_bot_token) await sendTelegram(prof.telegram_bot_token, prof.telegram_chat_id, html, keyboard)
       if (prof.slack_user_id && slackToken) await sendSlack(slackToken, prof.slack_user_id, html)
 
       // Targeted merge — only the dedup-date field changes; everything else in this account's

@@ -18,6 +18,9 @@ import { backupSummary, exportData, parseBackup } from '@/lib/backup'
 import { planStatus, FREE_FEATURES, PRO_FEATURES, PRO_PRICE_MONTHLY } from '@/lib/entitlements'
 import type { AppState } from '@/lib/model'
 
+const AI_PROVIDER_LABEL: Record<string, string> = { grok: 'Grok (xAI)', openai: 'OpenAI', anthropic: 'Anthropic' }
+const AI_MODEL_HINT: Record<string, string> = { grok: 'grok-2-latest', openai: 'gpt-4o-mini', anthropic: 'claude-haiku-4-5' }
+
 const COLUMN_TYPE_LABELS: Record<ColumnType, string> = {
   text: 'Text', longtext: 'Long text', number: 'Number', currency: 'Currency (£)', date: 'Date',
   select: 'Single choice', multiselect: 'Multiple choice', checkbox: 'Checkbox (yes/no)',
@@ -347,6 +350,12 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
   const [phone, setPhoneInput] = useState(cloud?.profile.phone ?? '')
   const [telegramId, setTelegramIdInput] = useState(cloud?.profile.telegramChatId ?? '')
   const [slackId, setSlackIdInput] = useState(cloud?.profile.slackUserId ?? '')
+  const [botToken, setBotToken] = useState('')
+  const [connectingTg, setConnectingTg] = useState(false)
+  const [aiProvider, setAiProviderInput] = useState(cloud?.profile.aiProvider ?? 'grok')
+  const [aiKey, setAiKeyInput] = useState('')
+  const [aiModel, setAiModelInput] = useState(cloud?.profile.aiModel ?? '')
+  const [savingAI, setSavingAI] = useState(false)
   const [sendingTest, setSendingTest] = useState<'telegram' | 'slack' | null>(null)
   const [sendingNow, setSendingNow] = useState<string | null>(null) // `${channel}-${kind}`, e.g. "telegram-morning"
   async function sendNow(channel: 'telegram' | 'slack', kind: 'morning' | 'lunch') {
@@ -857,54 +866,51 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
         <Section cat="channels" title="Telegram & Slack (new in v28)" sub="Two-way messaging: send either one a message and it lands in your Inbox like text/WhatsApp capture; Daybook can also push the morning brief and nudges there instead of (or alongside) WhatsApp/email.">
           {cloud ? (
             <div className="grid grid-cols-1 gap-4">
-              <div className="grid grid-cols-1 gap-1.5">
-                <Label className="text-xs">Telegram chat ID</Label>
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="e.g. 123456789"
-                    value={telegramId}
-                    onChange={e => setTelegramIdInput(e.target.value)}
-                    onBlur={async () => {
-                      if (telegramId.trim() === (cloud.profile.telegramChatId ?? '')) return
-                      const err = await cloud.setTelegramChatId(telegramId)
-                      if (err) toast.error(err)
-                      else toast.success(telegramId.trim() ? 'Telegram connected' : 'Telegram disconnected')
-                    }}
-                    className="h-8 flex-1"
-                  />
-                  <Button
-                    variant="outline" size="sm" className="h-8 text-[11.5px] shrink-0"
-                    disabled={!cloud.profile.telegramChatId || sendingTest === 'telegram'}
-                    onClick={async () => {
-                      setSendingTest('telegram')
-                      const err = await cloud.sendTestMessage('telegram')
-                      setSendingTest(null)
-                      if (err) toast.error(err)
-                      else toast.success('Sent — check Telegram')
-                    }}
-                  >
-                    {sendingTest === 'telegram' ? 'Sending…' : 'Send test'}
-                  </Button>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline" size="sm" className="h-7 text-[11px] shrink-0"
-                    disabled={!cloud.profile.telegramChatId || sendingNow === 'telegram-morning'}
-                    onClick={() => sendNow('telegram', 'morning')}
-                  >
-                    {sendingNow === 'telegram-morning' ? 'Sending…' : "Send today's brief now"}
-                  </Button>
-                  <Button
-                    variant="outline" size="sm" className="h-7 text-[11px] shrink-0"
-                    disabled={!cloud.profile.telegramChatId || sendingNow === 'telegram-lunch'}
-                    onClick={() => sendNow('telegram', 'lunch')}
-                  >
-                    {sendingNow === 'telegram-lunch' ? 'Sending…' : 'Send lunch check-in now'}
-                  </Button>
-                </div>
-                <p className="text-[10.5px] text-muted-foreground leading-relaxed">
-                  Message your Daybook bot on Telegram once (anything — "hi" works) and it'll reply with your chat ID to paste here. Setup Daybook still needs from you: create a bot via @BotFather, add its token as the <code>TELEGRAM_BOT_TOKEN</code> Edge Function secret, and point the bot's webhook at the deployed <code>telegram-inbound</code> function.
-                </p>
+              <div className="grid grid-cols-1 gap-2">
+                <Label className="text-xs">Your Telegram bot</Label>
+                {cloud.profile.telegramConnected ? (
+                  <>
+                    <div className="flex items-center gap-2 text-[12.5px]">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(152_40%_92%)] text-[hsl(152_42%_26%)] px-2.5 py-1 font-medium">● Connected{cloud.profile.telegramBotUsername ? ` — ${cloud.profile.telegramBotUsername}` : ''}</span>
+                      <Button variant="ghost" size="sm" className="h-7 text-[11px] text-muted-foreground"
+                        onClick={async () => { const err = await cloud.disconnectTelegramBot(); if (err) toast.error(err); else toast.success('Telegram disconnected') }}>
+                        Disconnect
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">Message your bot once in Telegram (anything — "hi" works) and it'll start filing what you send into your Inbox. The morning brief's ✓ Done / → Tomorrow buttons work there too.</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" size="sm" className="h-7 text-[11px]" disabled={sendingTest === 'telegram'}
+                        onClick={async () => { setSendingTest('telegram'); const err = await cloud.sendTestMessage('telegram'); setSendingTest(null); if (err) toast.error(err); else toast.success('Sent — check Telegram') }}>
+                        {sendingTest === 'telegram' ? 'Sending…' : 'Send test'}
+                      </Button>
+                      <Button variant="outline" size="sm" className="h-7 text-[11px]" disabled={sendingNow === 'telegram-morning'} onClick={() => sendNow('telegram', 'morning')}>
+                        {sendingNow === 'telegram-morning' ? 'Sending…' : "Send today's brief now"}
+                      </Button>
+                      <Button variant="outline" size="sm" className="h-7 text-[11px]" disabled={sendingNow === 'telegram-lunch'} onClick={() => sendNow('telegram', 'lunch')}>
+                        {sendingNow === 'telegram-lunch' ? 'Sending…' : 'Send lunch check-in now'}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex gap-2">
+                      <Input placeholder="Paste your bot token (123456789:AA…)" value={botToken} onChange={e => setBotToken(e.target.value)} className="h-8 flex-1" />
+                      <Button size="sm" className="h-8 text-[11.5px] shrink-0" disabled={!botToken.trim() || connectingTg}
+                        onClick={async () => {
+                          setConnectingTg(true); const r = await cloud.connectTelegramBot(botToken); setConnectingTg(false)
+                          if (r.error) toast.error(r.error); else { toast.success(`Connected${r.username ? ` — ${r.username}` : ''}`); setBotToken('') }
+                        }}>
+                        {connectingTg ? 'Connecting…' : 'Connect'}
+                      </Button>
+                    </div>
+                    <ol className="text-[11px] text-muted-foreground leading-relaxed list-decimal pl-4 grid gap-0.5">
+                      <li>In Telegram, open <b>@BotFather</b> → send <code>/newbot</code> → choose a name &amp; username.</li>
+                      <li>It replies with a <b>token</b> like <code>123456789:AA…</code> — copy the whole thing.</li>
+                      <li>Paste it above and press <b>Connect</b>. Daybook wires up the webhook automatically — no further steps.</li>
+                      <li>Then message your new bot once to start capturing tasks.</li>
+                    </ol>
+                  </>
+                )}
               </div>
               <div className="grid grid-cols-1 gap-1.5 border-t border-border pt-3">
                 <Label className="text-xs">Slack member ID</Label>
@@ -961,6 +967,44 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
             </div>
           ) : (
             <p className="text-[12px] text-muted-foreground italic">Sign in to a real account to connect Telegram or Slack.</p>
+          )}
+        </Section>
+
+        <Section cat="channels" title="AI — bring your own key" sub="Connect your own AI provider so Brainstorm, Analyze and list suggestions run on your key and your bill. Leave it off to use Daybook's built-in AI (included with Pro).">
+          {cloud ? (
+            <div className="grid grid-cols-1 gap-2 max-w-md">
+              {cloud.profile.aiKeySet && (
+                <div className="flex items-center gap-2 text-[12.5px]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(152_40%_92%)] text-[hsl(152_42%_26%)] px-2.5 py-1 font-medium">● Using your {AI_PROVIDER_LABEL[cloud.profile.aiProvider ?? ''] ?? 'own'} key</span>
+                  <Button variant="ghost" size="sm" className="h-7 text-[11px] text-muted-foreground"
+                    onClick={async () => { const err = await cloud.clearAIKey(); if (err) toast.error(err); else { toast.success('Reverted to built-in AI'); setAiKeyInput('') } }}>
+                    Remove
+                  </Button>
+                </div>
+              )}
+              <Label className="text-xs">Provider</Label>
+              <Select value={aiProvider} onValueChange={setAiProviderInput}>
+                <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="grok">Grok (xAI)</SelectItem>
+                  <SelectItem value="openai">OpenAI</SelectItem>
+                  <SelectItem value="anthropic">Anthropic (Claude)</SelectItem>
+                </SelectContent>
+              </Select>
+              <Label className="text-xs">API key</Label>
+              <Input type="password" placeholder={cloud.profile.aiKeySet ? '•••••••• stored — paste to replace' : 'Paste your API key'} value={aiKey} onChange={e => setAiKeyInput(e.target.value)} className="h-8" />
+              <Label className="text-xs">Model <span className="text-muted-foreground font-normal">(optional — blank uses the default)</span></Label>
+              <Input placeholder={AI_MODEL_HINT[aiProvider] ?? ''} value={aiModel} onChange={e => setAiModelInput(e.target.value)} className="h-8" />
+              <div className="flex gap-2">
+                <Button size="sm" className="h-8 text-[11.5px]" disabled={!aiKey.trim() || savingAI}
+                  onClick={async () => { setSavingAI(true); const err = await cloud.setAIKey(aiProvider, aiKey, aiModel); setSavingAI(false); if (err) toast.error(err); else { toast.success('AI key saved'); setAiKeyInput('') } }}>
+                  {savingAI ? 'Saving…' : cloud.profile.aiKeySet ? 'Update key' : 'Save key'}
+                </Button>
+              </div>
+              <p className="text-[10.5px] text-muted-foreground leading-relaxed">Get a key: Grok → console.x.ai · OpenAI → platform.openai.com · Anthropic → console.anthropic.com. Your key is stored on your profile and used only for your own AI calls. (Web-search features — AI-tool lookup and task research — always use Daybook's built-in AI.)</p>
+            </div>
+          ) : (
+            <p className="text-[12px] text-muted-foreground italic">Sign in to a real account to connect your own AI key.</p>
           )}
         </Section>
 

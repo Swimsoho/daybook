@@ -10,13 +10,13 @@
 //
 // Called from the client via supabase.functions.invoke('suggest-entries', { body: {...} }).
 
+import { resolveUserAI, callLLM, type AIConfig } from '../_shared/llm.ts'
+
 const TMDB = 'https://api.themoviedb.org/3'
 const KEY = Deno.env.get('TMDB_API_KEY') ?? ''
 const TOKEN = Deno.env.get('TMDB_ACCESS_TOKEN') ?? ''
 // For NON-movie lists (books, subscriptions, restaurants, anything you track), recommendations
-// come from an LLM instead of TMDB. Set an ANTHROPIC_API_KEY secret to enable them.
-const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
-const LLM_MODEL = Deno.env.get('SUGGEST_MODEL') || 'claude-haiku-4-5'
+// come from an LLM instead of TMDB — the user's own key when connected, else the built-in one.
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -63,10 +63,7 @@ async function resolveId(title: string, year: string): Promise<{ id: number; kin
 }
 
 // ---- Generic (any list type) recommendations via an LLM -----------------------------------------
-async function suggestViaLLM(body: any, count: number) {
-  if (!ANTHROPIC_KEY) {
-    return json({ error: 'Recommendations for non-movie lists need an Anthropic API key. Set the ANTHROPIC_API_KEY Edge Function secret (see claude/daybook-movie-streaming-setup.md, step 6b).' }, 200)
-  }
+async function suggestViaLLM(body: any, count: number, ai: AIConfig | null) {
   const ctx = body.context ?? {}
   const listName = String(ctx.name ?? 'this list').slice(0, 80)
   const desc = String(ctx.description ?? '').slice(0, 300)
@@ -79,18 +76,8 @@ ${desc ? `List description: ${desc}\n` : ''}Items already on the list (do NOT re
 Suggest ${count} NEW, real, specific, verifiable items that fit this list and, where the existing items reveal a taste or theme, match that taste. Avoid obscure or made-up items. For each item give: a concise title, an optional year (only where it makes sense — books, films, albums, games), a one-sentence reason tailored to THIS list, and a one-sentence description.
 
 Return ONLY a JSON array (no prose, no code fences) of objects with exactly these keys: {"title": string, "year": string, "why": string, "overview": string}. Use "" for year when not applicable.`
-  let resp: any
-  try {
-    resp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: LLM_MODEL, max_tokens: 1200, messages: [{ role: 'user', content: prompt }] }),
-    }).then(r => r.json())
-  } catch (e) {
-    return json({ error: `Suggestion service unreachable: ${String((e as Error).message ?? e)}` }, 200)
-  }
-  if (resp?.error) return json({ error: `Suggestion service error: ${resp.error?.message ?? JSON.stringify(resp.error)}` }, 200)
-  const text = String(resp?.content?.[0]?.text ?? '').trim()
+  const { text = '', error } = await callLLM(ai, prompt, 1200)
+  if (error) return json({ error: `Suggestion service error: ${error}` }, 200)
   let arr: any[] = []
   try {
     arr = JSON.parse(text.replace(/^```(json)?/i, '').replace(/```$/, '').trim())
@@ -121,7 +108,7 @@ Deno.serve(async (req) => {
   // 'watch' → TMDB (movies/TV); anything else → the LLM path (books, subscriptions, custom lists…).
   const kind: 'watch' | 'generic' = body.kind === 'generic' ? 'generic' : 'watch'
 
-  if (kind === 'generic') return await suggestViaLLM(body, count)
+  if (kind === 'generic') return await suggestViaLLM(body, count, await resolveUserAI(req))
 
   // ---- Watch-list path (TMDB) --------------------------------------------------------------------
   if (!KEY && !TOKEN) return json({ error: 'TMDB key not configured. Set the TMDB_API_KEY Edge Function secret (same one as Where-to-watch).' }, 200)

@@ -48,14 +48,14 @@ Deno.serve(async (req) => {
     if (!text || !text.trim()) return json({ error: 'text is required' }, 400)
 
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-    const { data: prof } = await admin.from('profiles').select('telegram_chat_id, slack_user_id').eq('id', user.id).maybeSingle()
+    const { data: prof } = await admin.from('profiles').select('telegram_chat_id, telegram_bot_token, slack_user_id').eq('id', user.id).maybeSingle()
     if (!prof) return json({ error: 'Profile not found' }, 404)
 
     if (channel === 'telegram') {
+      const botToken = prof.telegram_bot_token
+      if (!botToken) return json({ error: 'Connect your Telegram bot in Settings → Integrations first.' }, 400)
       const chatId = prof.telegram_chat_id
-      if (!chatId) return json({ error: 'No Telegram chat ID registered — message the bot first, then paste your chat ID into Settings.' }, 400)
-      const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN')
-      if (!botToken) return json({ error: 'TELEGRAM_BOT_TOKEN secret not set — see Settings > Telegram & Slack for setup steps.' }, 500)
+      if (!chatId) return json({ error: 'Message your bot once (e.g. “hi”) so it can link this chat, then try again.' }, 400)
       const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

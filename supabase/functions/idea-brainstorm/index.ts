@@ -5,8 +5,7 @@
 //
 // Called via supabase.functions.invoke('idea-brainstorm', { body: { idea, project, outcome } }).
 
-const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
-const MODEL = Deno.env.get('RESEARCH_MODEL') || 'claude-haiku-4-5'
+import { resolveUserAI, callLLM } from '../_shared/llm.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -19,9 +18,6 @@ function json(body: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
-  if (!ANTHROPIC_KEY) {
-    return json({ error: 'Brainstorm needs an Anthropic API key. Set the ANTHROPIC_API_KEY Edge Function secret.' }, 200)
-  }
 
   let body: any = {}
   try { body = await req.json() } catch { /* empty */ }
@@ -37,20 +33,8 @@ ${project ? `Project: ${project}\n` : ''}${outcome ? `Goal: ${outcome}\n` : ''}T
 Give 5 distinct, concrete follow-on ideas, angles, or next steps that build on this idea — the kind a smart teammate would add in a brainstorm. Each must be a short actionable phrase (max ~12 words), specific to this idea, not generic filler. No numbering, no duplicates of the original.
 Return STRICT JSON only, no prose, no code fences: {"ideas": ["...", "...", "...", "...", "..."]}`
 
-  let resp: any
-  try {
-    resp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 600, messages: [{ role: 'user', content: prompt }] }),
-    }).then(r => r.json())
-  } catch (e) {
-    return json({ error: `Brainstorm service unreachable: ${String((e as Error).message ?? e)}` }, 200)
-  }
-  if (resp?.error) return json({ error: `Brainstorm service error: ${resp.error?.message ?? JSON.stringify(resp.error)}` }, 200)
-
-  const blocks: any[] = Array.isArray(resp?.content) ? resp.content : []
-  const text = blocks.filter(b => b?.type === 'text').map(b => String(b.text ?? '')).join('').trim()
+  const { text = '', error } = await callLLM(await resolveUserAI(req), prompt, 600)
+  if (error) return json({ error: `Brainstorm service error: ${error}` }, 200)
   const m = text.match(/\{[\s\S]*\}/)
   if (!m) return json({ ok: false, error: 'No brainstorm came back — try again.' }, 200)
   let parsed: any
