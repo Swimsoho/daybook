@@ -833,7 +833,7 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
           </Section>
         )}
 
-        <Section cat="channels" title="Text-in capture number" sub="Register your own phone number — a text or WhatsApp message sent from it is matched to your account and filed straight into your Inbox.">
+        <Section cat="channels" title="SMS / WhatsApp capture number (advanced)" sub="Optional, shared setup — needs the admin's Twilio number configured. Register your own phone number and a text/WhatsApp from it files into your Inbox. For most people, Telegram is the simpler way to text things in.">
           {cloud ? (
             <>
               <div className="flex gap-2">
@@ -863,7 +863,7 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
           <CalendarSync cloud={cloud} />
         </Section>
 
-        <Section cat="channels" title="Telegram & Slack (new in v28)" sub="Two-way messaging: send either one a message and it lands in your Inbox like text/WhatsApp capture; Daybook can also push the morning brief and nudges there instead of (or alongside) WhatsApp/email.">
+        <Section cat="channels" title="Telegram — connect your own bot" sub="The easy, self-serve way to capture tasks and get your brief — connect your own Telegram bot below, no admin setup needed. (Slack is included here too, as an advanced option.)">
           {cloud ? (
             <div className="grid grid-cols-1 gap-4">
               <div className="grid grid-cols-1 gap-2">
@@ -913,7 +913,11 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
                 )}
               </div>
               <div className="grid grid-cols-1 gap-1.5 border-t border-border pt-3">
-                <Label className="text-xs">Slack member ID</Label>
+                <div className="flex items-center gap-2">
+                  <Label className="text-xs">Slack member ID</Label>
+                  <span className="text-[9px] uppercase tracking-wide font-semibold rounded-full bg-[hsl(40_60%_90%)] text-[hsl(40_60%_32%)] px-1.5 py-px">Advanced</span>
+                </div>
+                <p className="text-[10.5px] text-muted-foreground">Optional — uses a shared Slack app (admin-configured), so most people should use Telegram above instead.</p>
                 <div className="flex gap-2">
                   <Input
                     placeholder="e.g. U012ABCDEF"
