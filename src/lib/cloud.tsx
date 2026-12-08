@@ -297,6 +297,41 @@ function debouncedSave(workspaceId: string, s: AppState) {
 }
 
 /**
+ * Save RIGHT NOW instead of waiting out the 800ms debounce. Called when the tab is about to be
+ * hidden or closed (phone locked, app switched, tab closed) — on mobile the OS can freeze the
+ * pending timer, so without this a just-made change would never reach the server and the other
+ * device would never see it. Best-effort on a hard close, reliable on backgrounding.
+ */
+export function flushPendingSave(workspaceId: string) {
+  const timer = saveTimers[workspaceId]
+  if (!timer) return
+  clearTimeout(timer)
+  delete saveTimers[workspaceId]
+  const s = syncInfo(workspaceId).latest
+  if (s) void pushState(workspaceId, s)
+}
+
+/**
+ * Pull the server's current state and merge it in. Called when a device comes back into focus, so
+ * it always shows the latest even if a realtime event was missed while it was hidden/asleep — the
+ * safety net that makes "edit on phone, switch to desktop" always current, not just usually.
+ */
+export async function refreshWorkspace(workspaceId: string): Promise<void> {
+  if (!supabase) return
+  const info = syncInfo(workspaceId)
+  const { data, error } = await supabase.from('workspace_state').select('data, version').eq('workspace_id', workspaceId).maybeSingle()
+  if (error || !data?.data) return
+  const version = Number((data as { version?: number }).version ?? 0)
+  if (info.version !== null && version <= info.version) return // we already have this (or newer)
+  const theirs = coerceArrays(data.data as unknown as AppState)
+  const merged = coerceArrays(mergeStates(info.base, info.latest ?? theirs, theirs))
+  info.version = version
+  info.base = theirs
+  info.latest = merged
+  info.onRemote?.(merged)
+}
+
+/**
  * Watch a workspace for changes made anywhere else — another tab, a laptop, a
  * phone, or an Edge Function filing a capture from Telegram — and merge them in
  * as they happen rather than discovering them at save time.
@@ -764,6 +799,33 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
   useEffect(() => {
     if (!activeWorkspaceId) return
     return subscribeWorkspace(activeWorkspaceId)
+  }, [activeWorkspaceId])
+
+  // Keep devices in sync across the switch, not just while both are open: flush any pending save the
+  // instant this device is backgrounded/closed (so a just-made change reaches the server before you
+  // leave), and re-pull the server's latest whenever it comes back into focus (so it's current even
+  // if a realtime event was missed while hidden/asleep). This is what makes "edit on phone, open
+  // desktop" always show the latest.
+  useEffect(() => {
+    if (!activeWorkspaceId) return
+    const id = activeWorkspaceId
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushPendingSave(id)
+      else { flushPendingSave(id); void refreshWorkspace(id) }
+    }
+    const onPageHide = () => flushPendingSave(id)
+    const onFocus = () => { void refreshWorkspace(id) }
+    const onOnline = () => { flushPendingSave(id); void refreshWorkspace(id) }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('online', onOnline)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('online', onOnline)
+    }
   }, [activeWorkspaceId])
 
   useEffect(() => {

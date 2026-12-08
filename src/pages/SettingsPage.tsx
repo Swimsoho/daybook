@@ -289,26 +289,31 @@ function CalendarSync({ cloud }: { cloud?: Cloud }) {
   const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { toast('Copy failed — select the link and copy it by hand') } }
   return (
     <div className="grid gap-3">
+      <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[12px] text-muted-foreground leading-relaxed">
+        <b className="text-foreground">How it works:</b> this adds your Daybook tasks (the ones with a date) <b>into</b> your calendar app, so you see tasks and events together. It’s one-way and read-only — it never changes your calendar, and it does <b>not</b> pull your existing calendar events into Daybook.
+      </div>
       {!token ? (
         <div>
-          <Button size="sm" onClick={() => { updateSettings({ calendarFeedToken: newToken() }); toast.success('Calendar link created') }}>Create calendar link</Button>
-          <p className="mt-2 text-[12px] text-muted-foreground">Makes a private, auto-updating feed of your tasks that have a date. You can turn it off any time.</p>
+          <Button size="sm" onClick={() => { updateSettings({ calendarFeedToken: newToken() }); toast.success('Calendar link created — now add it to your calendar below') }}>Create my calendar link</Button>
+          <p className="mt-2 text-[12px] text-muted-foreground">Creates a private link to your dated tasks. You add it to your calendar once (steps appear here), and you can turn it off any time.</p>
         </div>
       ) : (
         <>
           <div className="grid gap-1.5">
-            <Label className="text-xs">Your calendar link</Label>
+            <Label className="text-xs">Step 1 — copy your private calendar link</Label>
             <div className="flex gap-2">
               <Input readOnly value={url} onFocus={e => e.currentTarget.select()} className="h-8 text-[12px]" />
               <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
             </div>
-            <p className="text-[11.5px] text-muted-foreground">Keep this private — anyone with the link can see your dated tasks. Rotate or turn it off below.</p>
+            <p className="text-[11.5px] text-muted-foreground">Keep it private — anyone with this link can see your dated tasks. You can rotate or turn it off below.</p>
           </div>
-          <div className="grid gap-1.5 text-[12px] text-muted-foreground">
-            <div><b className="text-foreground">Google Calendar:</b> left sidebar → Other calendars → <b>+</b> → <b>From URL</b> → paste → Add.</div>
-            <div><b className="text-foreground">Outlook:</b> Add calendar → <b>Subscribe from web</b> → paste → name it → Import.</div>
-            <div><b className="text-foreground">Apple:</b> iPhone — Settings → Apps → Calendar → Accounts → Add Account → Other → <b>Add Subscribed Calendar</b> → paste. Mac — Calendar → File → <b>New Calendar Subscription</b> → paste.</div>
-            <div className="italic">Your calendar re-checks the link on its own (often every few hours), so new Daybook tasks appear automatically.</div>
+          <div className="grid gap-2 text-[12px] text-muted-foreground">
+            <div className="text-[11px] uppercase tracking-wide font-semibold text-foreground">Step 2 — add it to your calendar (once)</div>
+            <div><b className="text-foreground">Google Calendar</b> (on a computer): in the left sidebar, hover <b>Other calendars</b> and click the <b>+</b> → choose <b>From URL</b> → paste the link → <b>Add calendar</b>.</div>
+            <div><b className="text-foreground">Outlook</b>: <b>Add calendar</b> → <b>Subscribe from web</b> → paste the link → give it a name → <b>Import</b>.</div>
+            <div><b className="text-foreground">Apple — iPhone/iPad</b>: Settings → <b>Calendar</b> → <b>Accounts</b> → <b>Add Account</b> → <b>Other</b> → <b>Add Subscribed Calendar</b> → paste the link.</div>
+            <div><b className="text-foreground">Apple — Mac</b>: Calendar app → <b>File</b> → <b>New Calendar Subscription</b> → paste the link.</div>
+            <div className="italic">That’s it — your calendar re-checks the link on its own (usually every few hours), so new dated tasks show up automatically. Nothing else to do.</div>
           </div>
           <div className="flex gap-2">
             <Button size="sm" variant="outline" className="h-8" onClick={() => { updateSettings({ calendarFeedToken: newToken() }); toast.success('Link rotated — paste the new one into your calendar') }}>Rotate link</Button>
@@ -859,7 +864,7 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
           )}
         </Section>
 
-        <Section cat="channels" title="Calendar sync" sub="Subscribe to your Daybook tasks from Google, Outlook or Apple Calendar — a private link that updates on its own (one-way: Daybook → your calendar).">
+        <Section cat="channels" title="Show your tasks in your calendar" sub="Your dated Daybook tasks appear automatically inside the calendar you already use — Google, Outlook or Apple — alongside your normal events. Set it up once; it keeps itself up to date.">
           <CalendarSync cloud={cloud} />
         </Section>
 
