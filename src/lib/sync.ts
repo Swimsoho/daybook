@@ -27,26 +27,26 @@ import type { AppState } from './model'
  * else — which is the smallest possible loss, and the behaviour people expect.
  */
 
-/** every collection on AppState that holds records with an `id` */
-const COLLECTIONS = [
-  'areas',
-  'projects',
-  'milestones',
-  'tasks',
-  'people',
-  'interactions',
-  'categories',
-  'actions',
-  'vendors',
-  'collections',
-  'trackers',
-  'entries',
-  'captures',
-  'adminUsers',
-] as const
-
-type CollectionKey = (typeof COLLECTIONS)[number]
 type Record_ = { id: string }
+
+/**
+ * The merge is shape-driven, not a hardcoded list of known collections. That is what makes it
+ * future-proof: a feature that adds a new top-level collection or field is reconciled automatically
+ * (by its shape), so it can never be silently dropped on a conflict merge just because this file
+ * wasn't updated. The three shapes:
+ *   - a non-empty array of id-bearing records → per-record three-way merge (mergeCollection)
+ *   - an object → field-by-field merge (mergeObject)
+ *   - anything else (a scalar, or an array without ids) → this client's value wins only if changed
+ */
+function isRecordArray(v: unknown): v is Record_[] {
+  return Array.isArray(v) && v.length > 0 && v.every(x => x !== null && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string')
+}
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v)
+}
+function asArr(v: unknown): Record_[] {
+  return Array.isArray(v) ? (v as Record_[]) : []
+}
 
 function byId<T extends Record_>(list: T[] | undefined): Map<string, T> {
   const map = new Map<string, T>()
@@ -113,21 +113,18 @@ function mergeCollection<T extends Record_>(base: T[], mine: T[], theirs: T[]): 
 }
 
 /**
- * Settings merge, field by field. Changing the theme on your phone must not
- * revert the daily capacity you changed on the laptop a minute earlier.
+ * Object merge, field by field. Changing the theme on your phone must not revert the daily capacity
+ * you changed on the laptop a minute earlier. Used for `settings` and for any other object-valued
+ * top-level key a future feature adds.
  */
-function mergeSettings(
-  base: AppState['settings'],
-  mine: AppState['settings'],
-  theirs: AppState['settings'],
-): AppState['settings'] {
-  const result: Record<string, unknown> = { ...(theirs as unknown as Record<string, unknown>) }
-  const baseRec = (base ?? {}) as unknown as Record<string, unknown>
-  const mineRec = (mine ?? {}) as unknown as Record<string, unknown>
+function mergeObject(base: unknown, mine: unknown, theirs: unknown): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...(isPlainObject(theirs) ? theirs : {}) }
+  const baseRec = isPlainObject(base) ? base : {}
+  const mineRec = isPlainObject(mine) ? mine : {}
   for (const key of new Set([...Object.keys(mineRec), ...Object.keys(baseRec)])) {
     if (!same(baseRec[key], mineRec[key])) result[key] = mineRec[key]
   }
-  return result as unknown as AppState['settings']
+  return result
 }
 
 /**
@@ -156,13 +153,28 @@ function mergeAudit(mine: AppState['audit'], theirs: AppState['audit']): AppStat
 export function mergeStates(base: AppState | null, mine: AppState, theirs: AppState): AppState {
   if (!base) return theirs
 
-  const merged = { ...theirs } as AppState
-  for (const key of COLLECTIONS) {
-    const b = (base[key] ?? []) as Record_[]
-    const m = (mine[key] ?? []) as Record_[]
-    const t = (theirs[key] ?? []) as Record_[]
-    ;(merged as unknown as Record<string, unknown>)[key] = mergeCollection(b, m, t)
+  const merged = { ...theirs } as unknown as Record<string, unknown>
+  const b = base as unknown as Record<string, unknown>
+  const m = mine as unknown as Record<string, unknown>
+  const t = theirs as unknown as Record<string, unknown>
+
+  // Reconcile EVERY top-level key, dispatched by shape — not a fixed list of known collections — so
+  // a new feature's data is merged automatically and can never be dropped on a conflict. `audit`
+  // (append-only union) and `settings` (kept explicit for clarity) are handled just below.
+  for (const key of new Set([...Object.keys(b), ...Object.keys(m), ...Object.keys(t)])) {
+    if (key === 'audit' || key === 'settings') continue
+    const bv = b[key], mv = m[key], tv = t[key]
+    if (isRecordArray(bv) || isRecordArray(mv) || isRecordArray(tv)) {
+      merged[key] = mergeCollection(asArr(bv), asArr(mv), asArr(tv))
+    } else if (isPlainObject(bv) || isPlainObject(mv) || isPlainObject(tv)) {
+      merged[key] = mergeObject(bv, mv, tv)
+    } else {
+      // scalar, or an array without ids: this client's value wins only if it changed it.
+      merged[key] = same(bv, mv) ? tv : mv
+    }
   }
+
+  const result = merged as unknown as AppState
 
   // Projects carry id-bearing sub-lists (ideas, documents, members) *inside* the project record.
   // The per-record merge above is atomic, so a second edit to the same project (another tab, phone
@@ -172,7 +184,7 @@ export function mergeStates(base: AppState | null, mine: AppState, theirs: AppSt
   const baseP = byId(base.projects)
   const mineP = byId(mine.projects)
   const theirsP = byId(theirs.projects)
-  merged.projects = (merged.projects ?? []).map(p => {
+  result.projects = (result.projects ?? []).map(p => {
     const bp = baseP.get(p.id)
     const mp = mineP.get(p.id)
     const tp = theirsP.get(p.id)
@@ -184,9 +196,9 @@ export function mergeStates(base: AppState | null, mine: AppState, theirs: AppSt
     }
   })
 
-  merged.settings = mergeSettings(base.settings, mine.settings, theirs.settings)
-  merged.audit = mergeAudit(mine.audit, theirs.audit)
-  return merged
+  result.settings = mergeObject(base.settings, mine.settings, theirs.settings) as unknown as AppState['settings']
+  result.audit = mergeAudit(mine.audit, theirs.audit)
+  return result
 }
 
 /** true when this client's copy differs from what the server holds */

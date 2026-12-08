@@ -225,3 +225,58 @@ describe('no baseline', () => {
     expect(merged.tasks.find(t => t.id === base.tasks[0].id)!.title).toBe('What the server holds')
   })
 })
+
+/**
+ * Forward-compatibility: the merge must not lose data a feature adds AFTER this file was written.
+ * These add fields sync.ts has no knowledge of and assert they survive a conflict merge.
+ */
+describe('future features (unknown keys survive)', () => {
+  // helpers that attach arbitrary new shapes without fighting the AppState type
+  const add = (s: AppState, extra: Record<string, unknown>): AppState => ({ ...clone(s), ...extra } as unknown as AppState)
+  const get = (s: AppState, key: string): unknown => (s as unknown as Record<string, unknown>)[key]
+
+  it('keeps a record added to a brand-new collection the server has never seen', () => {
+    const base = seedState()
+    // phone adds the first "goal" (a collection that didn't exist when sync.ts was written)
+    const mine = add(base, { goals: [{ id: 'g1', title: 'Launch the app' }] })
+    // laptop, which also predates the feature, just edits a task and saves first
+    const theirs = withTask(clone(base), base.tasks[0].id, { title: 'Laptop edit' })
+
+    const merged = mergeStates(base, mine, theirs)
+
+    expect(get(merged, 'goals')).toEqual([{ id: 'g1', title: 'Launch the app' }])
+    expect(merged.tasks.find(t => t.id === base.tasks[0].id)!.title).toBe('Laptop edit')
+  })
+
+  it('merges records in a new collection per-record, keeping both devices additions', () => {
+    const base = add(seedState(), { goals: [{ id: 'g1', title: 'Original' }] })
+    const mine = add(base, { goals: [{ id: 'g1', title: 'Original' }, { id: 'g2', title: 'Added on phone' }] })
+    const theirs = add(base, { goals: [{ id: 'g1', title: 'Original' }, { id: 'g3', title: 'Added on laptop' }] })
+
+    const merged = mergeStates(base, mine, theirs)
+
+    const ids = (get(merged, 'goals') as { id: string }[]).map(g => g.id).sort()
+    expect(ids).toEqual(['g1', 'g2', 'g3'])
+  })
+
+  it('keeps a new scalar field this device changed', () => {
+    const base = add(seedState(), { streakCount: 0 })
+    const mine = add(base, { streakCount: 5 })          // phone bumped it
+    const theirs = withTask(clone(base), base.tasks[0].id, { title: 'unrelated' }) // laptop didn't touch it
+
+    const merged = mergeStates(base, mine, theirs)
+
+    expect(get(merged, 'streakCount')).toBe(5)
+  })
+
+  it('keeps a field inside a new object that this device changed', () => {
+    const base = add(seedState(), { onboarding: { welcomed: false, step: 1 } })
+    const mine = add(base, { onboarding: { welcomed: true, step: 1 } })     // phone marks welcomed
+    const theirs = add(base, { onboarding: { welcomed: false, step: 3 } })  // laptop advances the step
+
+    const merged = mergeStates(base, mine, theirs)
+
+    // both independent field changes survive
+    expect(get(merged, 'onboarding')).toEqual({ welcomed: true, step: 3 })
+  })
+})
