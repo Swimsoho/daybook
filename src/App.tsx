@@ -55,6 +55,16 @@ const TITLES: Record<Page, [string, string]> = {
 // groups items under a small divider label in the sidebar.
 type NavItem = { id: Page; label: string; icon: React.ReactNode; badge?: number; tint?: string; section?: string }
 
+// One coordinated colour per sidebar section (not per item). The section header shows the colour at
+// full strength; its items use the same hue in a softer shade. Four calm hues that read on the dark
+// nav surface — elegant grouping, not a rainbow of icons.
+const SECTION_TINT: Record<string, string> = {
+  Daily: '40 66% 62%',    // warm gold
+  Manage: '150 40% 56%',  // green
+  Review: '205 56% 66%',  // blue
+  System: '280 22% 70%',  // muted lavender
+}
+
 // The sidebar's contents — shared between the desktop resizable pane and the mobile slide-in drawer,
 // so nav items, the real/sample switch, and the footer identity never drift apart between the two.
 function SidebarContent({
@@ -85,15 +95,17 @@ function SidebarContent({
         {nav.map((n, i) => {
           const active = page === n.id
           const newSection = n.section && n.section !== nav[i - 1]?.section
+          // Colour by section: header at full strength, items in a softer shade of the same hue.
+          const secTint = (n.section && SECTION_TINT[n.section]) || n.tint || '220 14% 70%'
           return (
             <React.Fragment key={n.id}>
               {newSection && (compact
                 ? <div className="mx-2 my-1.5 border-t border-[hsl(var(--nav-text)_/_0.12)]" />
-                : <div className="px-2.5 pt-3 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.18em] opacity-40">{n.section}</div>
+                : <div className="px-2.5 pt-3 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.18em]" style={{ color: `hsl(${secTint} / 0.9)` }}>{n.section}</div>
               )}
               <button
                 onClick={() => onNavigate(n.id)}
-                style={active && n.tint ? { background: `hsl(${n.tint} / 0.16)`, borderColor: `hsl(${n.tint})` } : undefined}
+                style={active ? { background: `hsl(${secTint} / 0.16)`, borderColor: `hsl(${secTint})` } : undefined}
                 className={cn(
                   'flex items-center gap-2.5 px-2.5 py-2 md:py-[7px] text-[13.5px] md:text-[13px] rounded-sm transition-colors text-left border-l-[3px] border-transparent',
                   active
@@ -102,7 +114,7 @@ function SidebarContent({
                 )}
                 title={n.label}
               >
-                <span style={n.tint ? { color: `hsl(${n.tint})` } : undefined} className="shrink-0">{n.icon}</span>
+                <span style={{ color: active ? `hsl(${secTint})` : `hsl(${secTint} / 0.68)` }} className="shrink-0">{n.icon}</span>
                 {!compact && <span className="flex-1">{n.label}</span>}
                 {!!n.badge && <span className="text-[10px] tabular bg-[hsl(17_63%_47%)] text-white rounded-full px-1.5 py-px">{n.badge}</span>}
               </button>
