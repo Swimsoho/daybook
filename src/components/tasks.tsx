@@ -364,6 +364,23 @@ export function NewFromEmailDialog({ open, onClose, areaId, projectId }: { open:
 
 // ---------- Task row with quick actions ----------
 
+// Quick "when is it due" choices, shared by the row's hover bar and the ⋯ menu. Days-from-today;
+// weekend = the coming Saturday, next week = the coming Monday (computed from the local weekday).
+function dueDayOffset(targetDow: number, forceForward: boolean): number {
+  const dow = new Date(today() + 'T00:00:00').getDay()
+  const raw = (targetDow - dow + 7) % 7
+  return forceForward ? (raw || 7) : raw
+}
+function scheduleOptions(): { label: string; days: number }[] {
+  return [
+    { label: 'Today', days: 0 },
+    { label: 'Tomorrow', days: 1 },
+    { label: 'This weekend', days: dueDayOffset(6, false) },
+    { label: 'Next week', days: dueDayOffset(1, true) },
+    { label: 'In 2 weeks', days: 14 },
+  ]
+}
+
 export function TaskRow({ task, showArea = true, depth = 0, onOpen, expandAll, selected, onToggleSelect, note, wrapTitle }: {
   task: Task
   showArea?: boolean
@@ -553,8 +570,45 @@ export function TaskRow({ task, showArea = true, depth = 0, onOpen, expandAll, s
               completeTask(task.id)
               toast.success('Done — archived, never deleted', { action: { label: 'Undo', onClick: () => updateTask(task.id, { status: prev, completedAt: undefined }, 'undo complete') }, duration: 6000 })
             }} className="h-6 px-1.5 inline-flex items-center gap-1 text-[10.5px] rounded-sm border border-primary/40 bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary"><Check className="h-3 w-3" />Done</button>
-            <button title="Move to Today" onClick={e => { e.stopPropagation(); updateTask(task.id, { due: today() }, 'due → Today'); toast.success('Moved to Today') }} className="h-6 px-1.5 text-[10.5px] rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground">Today</button>
-            <button title="Move to Tomorrow" onClick={e => { e.stopPropagation(); updateTask(task.id, { due: addDays(today(), 1) }, 'due → Tomorrow'); toast.success('Moved to Tomorrow') }} className="h-6 px-1.5 text-[10.5px] rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground">Tmrw</button>
+            <button title="Due today" onClick={e => { e.stopPropagation(); updateTask(task.id, { due: today() }, 'due → Today'); toast.success('Due today') }} className="h-6 px-1.5 text-[10.5px] rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground">Today</button>
+            {/* When — richer due-date choices, one click from the row (replaces the lone "Tmrw"). */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button title="Set when it's due" onClick={e => e.stopPropagation()} className="h-6 px-1.5 text-[10.5px] inline-flex items-center gap-0.5 rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground">When<ChevronDown className="h-3 w-3" /></button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" onClick={e => e.stopPropagation()}>
+                {scheduleOptions().map(o => (
+                  <DropdownMenuItem key={o.label} onClick={() => { snoozeTask(task.id, o.days); toast(o.days === 0 ? 'Due today' : `Due ${fmtDate(addDays(today(), o.days))}`) }}>{o.label}</DropdownMenuItem>
+                ))}
+                <DropdownMenuItem onClick={() => setPickDate(task.due ?? today())}><CalendarDays className="h-3.5 w-3.5 mr-2" />Pick a date…</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => { updateTask(task.id, { due: undefined }, 'due date cleared'); toast('Due date cleared') }}><span className="text-muted-foreground">Clear due date</span></DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {/* Move — area/project in one click, so re-filing doesn't need the ⋯ menu or the task detail. */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button title="Move to an area or project" onClick={e => e.stopPropagation()} className="h-6 px-1.5 text-[10.5px] inline-flex items-center gap-0.5 rounded-sm border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground">Move<ChevronDown className="h-3 w-3" /></button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52 max-h-80 overflow-y-auto" onClick={e => e.stopPropagation()}>
+                <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">Area</DropdownMenuLabel>
+                {state.areas.filter(a => a.active).map(a => (
+                  <DropdownMenuItem key={a.id} onClick={() => { updateTask(task.id, { areaId: a.id, projectId: undefined }, `moved to ${a.name}`); toast(`Moved to ${a.name}`) }}>
+                    <span className="h-2 w-2 rounded-full mr-2 shrink-0" style={{ background: a.color }} /><span className="truncate">{a.name}</span>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">Project</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => { updateTask(task.id, { projectId: undefined }, 'removed from project'); toast('No project') }}><span className="text-muted-foreground">No project</span></DropdownMenuItem>
+                {state.projects.filter(p => p.kind !== 'label' && (p.status === 'active' || p.status === 'on-hold')).map(p => {
+                  const pa = state.areas.find(a => a.id === p.areaId)
+                  return (
+                    <DropdownMenuItem key={p.id} onClick={() => { updateTask(task.id, { projectId: p.id, areaId: p.areaId }, `moved to project ${p.name}`); toast(`Moved to ${p.name}`) }}>
+                      <span className="h-2 w-2 rounded-full mr-2 shrink-0" style={{ background: pa?.color }} /><span className="truncate">{p.name}</span>
+                    </DropdownMenuItem>
+                  )
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <button title="Delete permanently (undo available)" onClick={e => { e.stopPropagation(); doDelete() }} className="h-6 w-6 grid place-items-center rounded-sm border border-border bg-background hover:bg-[hsl(8_60%_41%_/_0.1)] text-muted-foreground hover:text-[hsl(8_60%_41%)]"><Trash2 className="h-3 w-3" /></button>
           </div>
         )}
@@ -606,9 +660,9 @@ export function TaskRow({ task, showArea = true, depth = 0, onOpen, expandAll, s
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>Schedule / set due</DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
-                    {[0, 1, 2, 7].map(d => (
-                      <DropdownMenuItem key={d} onClick={() => { snoozeTask(task.id, d); toast(d === 0 ? 'Due today — now on Today' : `Due ${fmtDate(addDays(today(), d))}`) }}>
-                        {d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === 2 ? 'In 2 days' : 'Next week'}
+                    {scheduleOptions().map(o => (
+                      <DropdownMenuItem key={o.label} onClick={() => { snoozeTask(task.id, o.days); toast(o.days === 0 ? 'Due today — now on Today' : `Due ${fmtDate(addDays(today(), o.days))}`) }}>
+                        {o.label}
                       </DropdownMenuItem>
                     ))}
                     <DropdownMenuItem onClick={() => setPickDate(task.due ?? today())}>
