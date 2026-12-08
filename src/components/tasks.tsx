@@ -1180,7 +1180,7 @@ export function TaskDialog({ open, onClose, task, defaults }: {
           <section className="grid grid-cols-1 gap-3">
             <div className="grid grid-cols-1 gap-1.5">
               <Label className="text-[12px] font-semibold text-foreground/80">Title</Label>
-              <Input value={f.title ?? ''} onChange={e => set({ title: e.target.value })} placeholder={f.type === 'call' ? 'Call Malka about the headcount…' : 'Book the hall…'} className="h-10 text-[14px]" />
+              <Input value={f.title ?? ''} onChange={e => set({ title: e.target.value })} placeholder={f.type === 'call' ? 'Call Maria about the headcount…' : 'Book the hall…'} className="h-10 text-[14px]" />
             </div>
             <div className="grid grid-cols-1 gap-1.5">
               <Label className="text-[12px] font-semibold text-foreground/80">Contact person <span className="font-normal text-muted-foreground">— optional, type a new name to add them</span></Label>

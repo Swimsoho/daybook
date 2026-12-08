@@ -364,7 +364,7 @@ export function routeCapture(text: string, state: AppState): RoutingProposal {
   let areaId: string | undefined
   let projectId: string | undefined
   const areaKeywords: Record<string, string[]> = {
-    a_shul: ['shul', 'dinner', 'shiur', 'daven', 'chesed', 'rabbi', 'minyan'],
+    a_shul: ['community', 'dinner', 'committee', 'volunteer', 'charity', 'event'],
     a_family: ['school', 'kids', 'home', 'house', 'boiler', 'family', 'mum', 'shop', 'car', 'insurance', 'bill'],
     a_work: ['client', 'invoice', 'work', 'acme', 'proposal', 'meeting', 'vat'],
     a_ideas: ['idea'],

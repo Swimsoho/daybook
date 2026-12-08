@@ -39,7 +39,7 @@ const TOPICS: Topic[] = [
       <>
         <p>A task is one thing to do. It has a <b>priority</b> (P0–P3) and a <b>status</b> (next, waiting, someday, done…), and those decide where it shows up (Today, This Week, etc.).</p>
         <p>In a task’s detail you can: edit the title at the top, set a due date and (for calls/meetings) a time, add notes, and link <b>contacts</b>.</p>
-        <p><b>Multiple contacts:</b> a task can have several people, each with a “what I need from them” note — e.g. <i>Mrs Cohen — confirm the coach</i>, <i>David — collect the forms</i>. Add them in the Contacts section of the task.</p>
+        <p><b>Multiple contacts:</b> a task can have several people, each with a “what I need from them” note — e.g. <i>Mrs Adams — confirm the coach</i>, <i>David — collect the forms</i>. Add them in the Contacts section of the task.</p>
         <p>Use the colour-coded status buttons to move a task along, and “Move to” to re-file it to another area, project, or day.</p>
       </>
     ),

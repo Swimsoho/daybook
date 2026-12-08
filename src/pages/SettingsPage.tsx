@@ -1100,7 +1100,7 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
                 {[
                   { does: 'Add to any of your lists / trackers (by the list’s name)', eg: 'add Dune Part Two to my movies list' },
                   { does: 'A call to someone you already have (matches the contact)', eg: 'call Sarah about the article' },
-                  { does: 'Add a new contact', eg: 'add contact Rivka Stern 07700 900022' },
+                  { does: 'Add a new contact', eg: 'add contact Rachel Stern 07700 900022' },
                   { does: 'Urgency & timing → priority + due date', eg: '…today / urgent → P0 · tomorrow · this week' },
                 ].map((r, i) => (
                   <div key={i} className="px-3 py-2">
