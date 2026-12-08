@@ -113,14 +113,6 @@ function SidebarContent({
       {cloud && !impersonation && (
         <div className="px-3 py-3 border-t border-[hsl(var(--nav-text)_/_0.1)] grid grid-cols-1 gap-2">
           <div className="text-[10.5px] opacity-70 truncate">{cloud.profile.email}</div>
-          <div className="flex border border-[hsl(var(--nav-text)_/_0.3)] rounded-sm overflow-hidden text-[11px]">
-            {(['real', 'sample'] as const).map(m => (
-              <button key={m} onClick={() => cloud.setMode(m)}
-                className={cn('flex-1 px-2 py-1.5 md:py-1 capitalize', cloud.mode === m ? 'bg-[hsl(var(--nav-text)_/_0.9)] text-[hsl(var(--primary))] font-semibold' : 'opacity-70 hover:opacity-100')}>
-                {m}
-              </button>
-            ))}
-          </div>
           <div className="flex gap-1.5 text-[10.5px]">
             <button className="opacity-60 hover:opacity-100 underline-offset-2 hover:underline"
               onClick={async () => {
@@ -136,7 +128,7 @@ function SidebarContent({
         </div>
       )}
       <div className="px-4 py-4 text-[10px] leading-relaxed opacity-45 border-t border-[hsl(var(--nav-text)_/_0.1)]">
-        {impersonation ? <>{impersonation.user.name} · {impersonation.mode} account<br />viewed by super-admin</> : cloud ? <>{cloud.profile.name || cloud.profile.email}{cloud.profile.isSuperAdmin && ' · super-admin'}<br />{cloud.mode === 'sample' ? 'Sample world — explore freely' : 'AI proposes, you dispose.'}</> : <>Craig · super-admin<br />AI proposes, you dispose.</>}<br />
+        {impersonation ? <>{impersonation.user.name} · {impersonation.mode} account<br />viewed by super-admin</> : cloud ? <>{cloud.profile.name || cloud.profile.email}{cloud.profile.isSuperAdmin && ' · super-admin'}<br />AI proposes, you dispose.</> : <>Craig · super-admin<br />AI proposes, you dispose.</>}<br />
         Archive, never delete.
       </div>
     </>

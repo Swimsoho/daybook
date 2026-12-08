@@ -760,7 +760,7 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
   // other tab, the laptop, the phone, or an Edge Function filing a capture from
   // Telegram. Without this, the only way you'd learn about someone else's work
   // was by colliding with it.
-  const activeWorkspaceId = (workspaces.find(w => w.kind === mode) ?? workspaces[0])?.id
+  const activeWorkspaceId = (workspaces.find(w => w.kind === 'real') ?? workspaces[0])?.id
   useEffect(() => {
     if (!activeWorkspaceId) return
     return subscribeWorkspace(activeWorkspaceId)
@@ -780,12 +780,16 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
         telegramBotUsername: prof.telegram_bot_username ?? undefined, telegramConnected: !!prof.telegram_bot_token,
         aiProvider: prof.ai_provider ?? undefined, aiModel: prof.ai_model ?? undefined, aiKeySet: !!prof.ai_api_key,
       }
+      // Real-only: the sample/demo workspace is no longer surfaced to users, so we don't even load
+      // it (nothing shows it, and loading it would pull the demo data into the session for nothing).
+      const realWss = (wss as WorkspaceRow[]).filter(w => w.kind === 'real')
+      const toLoad = realWss.length ? realWss : (wss as WorkspaceRow[]).slice(0, 1)
       const loadedStates: Record<string, AppState> = {}
-      for (const ws of wss as WorkspaceRow[]) {
-        loadedStates[ws.id] = await loadOrSeedState(ws as WorkspaceRow, prof.name)
+      for (const ws of toLoad) {
+        loadedStates[ws.id] = await loadOrSeedState(ws, prof.name)
       }
       setProfile(p)
-      setWorkspaces(wss as WorkspaceRow[])
+      setWorkspaces(toLoad)
       setStates(loadedStates)
     })().catch(e => setErr(String(e)))
   }, [userId])
@@ -800,7 +804,7 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
     return <Splash text="This account is suspended. Contact your administrator." />
   }
 
-  const activeWs = workspaces.find(w => w.kind === mode) ?? workspaces[0]
+  const activeWs = workspaces.find(w => w.kind === 'real') ?? workspaces[0]
 
   const cloud: Cloud = {
     profile,
