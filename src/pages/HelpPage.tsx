@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, BookOpen, Download, ExternalLink } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -132,7 +132,28 @@ export default function HelpPage() {
       </div>
       <p className="text-[12px] text-muted-foreground -mt-2">A plain-language guide to everything Daybook does. Kept up to date as new features ship.</p>
 
-      {topics.length === 0 && <p className="text-[13px] text-muted-foreground italic">Nothing matches “{q}”. Try another word.</p>}
+      {/* Downloadable, print-ready guide — a beautifully designed version users can open or save as PDF. */}
+      <section className="rounded-lg border border-border bg-card shadow-sm overflow-hidden">
+        <div className="flex items-center gap-3 px-4 py-3.5" style={{ background: 'linear-gradient(100deg, hsl(17 63% 47% / 0.10), transparent)' }}>
+          <div className="h-10 w-10 grid place-items-center rounded-lg bg-primary/12 text-primary shrink-0"><BookOpen className="h-5 w-5" /></div>
+          <div className="min-w-0 flex-1">
+            <div className="font-display text-[15px] font-semibold leading-tight">Daybook — User &amp; Setup Guide</div>
+            <div className="text-[12px] text-muted-foreground">The full illustrated guide: using Daybook, and connecting your Telegram, AI and calendar. Read it here or download a PDF.</div>
+          </div>
+          <div className="flex gap-2 shrink-0">
+            <a href="/daybook-guide.html" target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-border bg-background text-[12.5px] font-medium hover:bg-accent">
+              <ExternalLink className="h-3.5 w-3.5" />View
+            </a>
+            <a href="/daybook-guide.pdf" download
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-primary bg-primary text-primary-foreground text-[12.5px] font-medium hover:brightness-105">
+              <Download className="h-3.5 w-3.5" />PDF
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {topics.length === 0 &&<p className="text-[13px] text-muted-foreground italic">Nothing matches “{q}”. Try another word.</p>}
 
       {topics.map(t => {
         const isOpen = ql ? true : open === t.id
