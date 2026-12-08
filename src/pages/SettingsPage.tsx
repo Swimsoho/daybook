@@ -71,18 +71,24 @@ const SETTINGS_CATS = [
   { id: 'features', label: 'Features & account' },
 ] as const
 const SettingsCatCtx = React.createContext<string>('appearance')
+// Elegant green/grey scheme for the Settings page: headers in forest green, sub-headers in warm
+// taupe-grey. Mid-lightness so both stay legible on light cards and dark themes.
+const SETTINGS_HEAD = 'hsl(150 30% 36%)'  // forest green — section headers + the active tab fill
+const SETTINGS_SUB = 'hsl(26 15% 50%)'    // warm taupe-grey — sub-headers
 
 function Section({ title, sub, cat, children }: { title: string; sub?: string; cat?: string; children: React.ReactNode }) {
   const active = React.useContext(SettingsCatCtx)
   if (cat && active !== cat) return null
+  // Two-tier colour: every section HEADER is one colour (forest green), every SUB-header the
+  // same second colour (warm taupe-grey) — consistent across the whole page, over a soft cream band.
   return (
     <section className="border border-border bg-card shadow-sm rounded-lg overflow-hidden">
-      <div className="px-4 py-3 border-b border-border bg-muted/40">
+      <div className="px-4 py-3 border-b border-border bg-muted/50">
         <h2 className="flex items-center gap-2">
-          <span className="inline-block w-[3px] h-[14px] rounded-full bg-primary shrink-0" aria-hidden="true" />
-          <span className="font-display text-[15.5px] font-semibold tracking-tight">{title}</span>
+          <span className="inline-block w-[3px] h-[15px] rounded-full shrink-0" style={{ background: SETTINGS_HEAD }} aria-hidden="true" />
+          <span className="font-display text-[15.5px] font-semibold tracking-tight" style={{ color: SETTINGS_HEAD }}>{title}</span>
         </h2>
-        {sub && <p className="text-[11.5px] text-muted-foreground mt-1 pl-[11px]">{sub}</p>}
+        {sub && <p className="text-[11.5px] mt-1 pl-[11px]" style={{ color: SETTINGS_SUB }}>{sub}</p>}
       </div>
       <div className="px-4 py-3.5 grid grid-cols-1 gap-3">{children}</div>
     </section>
@@ -495,9 +501,12 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
           <button
             key={c.id}
             onClick={() => setActiveCat(c.id)}
+            style={activeCat === c.id ? { background: SETTINGS_HEAD, borderColor: SETTINGS_HEAD, color: '#fff' } : undefined}
             className={cn(
-              'px-3 py-1.5 text-[12.5px] border rounded-full transition-colors',
-              activeCat === c.id ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border hover:bg-accent',
+              'px-3 py-1.5 text-[12.5px] font-medium border rounded-full transition-colors',
+              activeCat === c.id
+                ? 'shadow-sm'
+                : 'bg-card text-foreground/70 border-border hover:bg-muted hover:text-foreground',
             )}
           >
             {c.label}
