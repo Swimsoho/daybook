@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Cake, Heart, CalendarClock } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Cake, Heart, CalendarClock, CalendarDays } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Task, fmtDate, today } from '@/lib/model'
 import { isOverdue, openTasks, useStore } from '@/lib/store'
+import { useCloud, type ExternalEvent } from '@/lib/cloud'
 import { TaskDetail, TaskDialog, QuickAdd } from '@/components/tasks'
 import { EmptyNote, PriorityChip } from '@/components/bits'
 import { ExportMenu } from '@/components/ExportMenu'
@@ -35,6 +36,18 @@ export default function CalendarPage() {
   const [selected, setSelected] = useState<string>(today())
   const [openTask, setOpenTask] = useState<Task | null>(null)
   const [editTask, setEditTask] = useState<Task | null>(null)
+
+  // Imported external-calendar events (read-only), fetched live from the user's iCal link via the
+  // calendar-import function. Only the link is stored (in settings); events are always fresh.
+  const cloud = useCloud()
+  const importUrl = state.settings.calendarImportUrl
+  const [extEvents, setExtEvents] = useState<ExternalEvent[]>([])
+  useEffect(() => {
+    if (!cloud || !importUrl) { setExtEvents([]); return }
+    let cancelled = false
+    void cloud.importCalendar(importUrl).then(r => { if (!cancelled && r.events) setExtEvents(r.events) })
+    return () => { cancelled = true }
+  }, [cloud, importUrl])
 
   const areaColor = (areaId?: string) => state.areas.find(a => a.id === areaId)?.color ?? 'hsl(215 15% 60%)'
 
@@ -78,6 +91,18 @@ export default function CalendarPage() {
   const datesOn = (iso: string): DateItem[] => [...(datesByFull.get(iso) ?? []), ...(datesByMonthDay.get(mmdd(iso)) ?? [])]
   const tasksOn = (iso: string): Task[] => tasksByDate.get(iso) ?? []
 
+  // Imported events indexed by their local start date.
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, ExternalEvent[]>()
+    for (const ev of extEvents) {
+      const k = ymd(new Date(ev.start))
+      const arr = map.get(k) ?? []; arr.push(ev); map.set(k, arr)
+    }
+    return map
+  }, [extEvents])
+  const eventsOn = (iso: string): ExternalEvent[] => eventsByDate.get(iso) ?? []
+  const evTime = (ev: ExternalEvent) => ev.allDay ? 'all day' : new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
   // ---- Month grid: 6 weeks starting on the Sunday on/before the 1st ----
   const gridCells = useMemo(() => {
     const first = new Date(cursor.y, cursor.m, 1)
@@ -99,7 +124,7 @@ export default function CalendarPage() {
   const goToday = () => { setCursor({ y: now.getFullYear(), m: now.getMonth() }); setSelected(today()) }
 
   const todayIso = today()
-  const selItems = { tasks: tasksOn(selected), dates: datesOn(selected) }
+  const selItems = { tasks: tasksOn(selected), dates: datesOn(selected), events: eventsOn(selected) }
 
   // ---- Day timeline: lay the selected day's timed tasks out as blocks by start time ----
   const shiftDay = (delta: number) => { const d = new Date(selected + 'T12:00:00'); d.setDate(d.getDate() + delta); setSelected(ymd(d)) }
@@ -131,17 +156,17 @@ export default function CalendarPage() {
 
   // ---- Agenda: next 60 days, only days that have something ----
   const agenda = useMemo(() => {
-    const out: { iso: string; tasks: Task[]; dates: DateItem[] }[] = []
+    const out: { iso: string; tasks: Task[]; dates: DateItem[]; events: ExternalEvent[] }[] = []
     const base = new Date()
     for (let i = 0; i < 60; i++) {
       const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i)
       const iso = ymd(d)
-      const tasks = tasksOn(iso), dates = datesOn(iso)
-      if (tasks.length || dates.length) out.push({ iso, tasks, dates })
+      const tasks = tasksOn(iso), dates = datesOn(iso), events = eventsOn(iso)
+      if (tasks.length || dates.length || events.length) out.push({ iso, tasks, dates, events })
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasksByDate, datesByFull, datesByMonthDay])
+  }, [tasksByDate, datesByFull, datesByMonthDay, eventsByDate])
 
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -186,8 +211,10 @@ export default function CalendarPage() {
                     const isSel = iso === selected
                     const dts = datesOn(iso)
                     const tks = tasksOn(iso)
+                    const evs = eventsOn(iso)
                     const items = [
                       ...dts.map(x => ({ kind: 'date' as const, x })),
+                      ...evs.map(x => ({ kind: 'event' as const, x })),
                       ...tks.map(x => ({ kind: 'task' as const, x })),
                     ]
                     return (
@@ -210,6 +237,11 @@ export default function CalendarPage() {
                             <span key={'d' + it.x.id + i} className="flex items-center gap-1 text-[10.5px] truncate">
                               {DATE_ICON[it.x.type] ?? DATE_ICON.Other}<span className="truncate">{it.x.name}</span>
                             </span>
+                          ) : it.kind === 'event' ? (
+                            <span key={'e' + it.x.id + i} className="flex items-center gap-1 text-[10.5px] truncate" title={`${evTime(it.x)} · ${it.x.title}`}>
+                              <CalendarDays className="h-2.5 w-2.5 shrink-0 text-[hsl(205_65%_48%)]" />
+                              <span className="truncate text-[hsl(205_45%_40%)]">{it.x.title}</span>
+                            </span>
                           ) : (
                             <span key={'t' + it.x.id + i} className="flex items-center gap-1 text-[10.5px] truncate" title={it.x.title}>
                               <span className="h-2 w-2 rounded-full shrink-0" style={{ background: areaColor(it.x.areaId) }} />
@@ -230,13 +262,21 @@ export default function CalendarPage() {
           <section className="border border-border bg-card shadow-sm rounded-lg">
             <div className="px-4 py-2.5 border-b border-border flex items-baseline justify-between">
               <h3 className="font-display text-[15px] font-semibold">{fmtDate(selected)}{selected === todayIso && <span className="text-[11px] text-muted-foreground font-normal"> · today</span>}</h3>
-              <span className="text-[11px] text-muted-foreground">{selItems.tasks.length + selItems.dates.length} item{selItems.tasks.length + selItems.dates.length === 1 ? '' : 's'}</span>
+              <span className="text-[11px] text-muted-foreground">{selItems.tasks.length + selItems.dates.length + selItems.events.length} item{selItems.tasks.length + selItems.dates.length + selItems.events.length === 1 ? '' : 's'}</span>
             </div>
             <div className="px-4 py-3 grid grid-cols-1 gap-2">
               {selItems.dates.map(d => (
                 <div key={d.id} className="flex items-center gap-2 text-[13px]">
                   {DATE_ICON[d.type] ?? DATE_ICON.Other}<span>{d.name}</span>
                   <span className="text-[10.5px] uppercase tracking-wide text-muted-foreground">{d.type}{d.recurring ? ' · yearly' : ''}</span>
+                </div>
+              ))}
+              {selItems.events.map(ev => (
+                <div key={ev.id} className="flex items-center gap-2 text-[13px]" title={ev.location ? `${ev.title} · ${ev.location}` : ev.title}>
+                  <CalendarDays className="h-3 w-3 shrink-0 text-[hsl(205_65%_48%)]" />
+                  <span className="text-[11px] text-muted-foreground tabular shrink-0 w-14">{evTime(ev)}</span>
+                  <span className="flex-1 truncate text-[hsl(205_45%_38%)]">{ev.title}</span>
+                  <span className="text-[9.5px] uppercase tracking-wide text-muted-foreground shrink-0">calendar</span>
                 </div>
               ))}
               {selItems.tasks.map(t => (
@@ -247,7 +287,7 @@ export default function CalendarPage() {
                   <PriorityChip p={t.priority} />
                 </button>
               ))}
-              {selItems.tasks.length === 0 && selItems.dates.length === 0 && (
+              {selItems.tasks.length === 0 && selItems.dates.length === 0 && selItems.events.length === 0 && (
                 <p className="text-[12.5px] text-muted-foreground italic">Nothing on this day yet.</p>
               )}
               {/* Add a task straight onto this day */}
@@ -266,10 +306,15 @@ export default function CalendarPage() {
             <span className="ml-auto text-[11px] text-muted-foreground">{dayLayout.placed.length} timed · {dayLayout.unscheduled.length} untimed</span>
           </div>
 
-          {(dayLayout.dates.length > 0 || dayLayout.unscheduled.length > 0) && (
+          {(dayLayout.dates.length > 0 || dayLayout.unscheduled.length > 0 || eventsOn(selected).length > 0) && (
             <div className="px-4 py-2 border-b border-border/60 flex flex-wrap gap-1.5 items-center">
               {dayLayout.dates.map(d => (
                 <span key={d.id} className="inline-flex items-center gap-1 text-[11.5px] border border-border rounded-sm bg-background px-1.5 py-0.5">{DATE_ICON[d.type] ?? DATE_ICON.Other}{d.name}</span>
+              ))}
+              {eventsOn(selected).map(ev => (
+                <span key={ev.id} className="inline-flex items-center gap-1 text-[11.5px] border border-[hsl(205_55%_75%)] rounded-sm bg-[hsl(205_60%_96%)] text-[hsl(205_45%_35%)] px-1.5 py-0.5" title={ev.location ? `${ev.title} · ${ev.location}` : ev.title}>
+                  <CalendarDays className="h-2.5 w-2.5" />{ev.allDay ? '' : evTime(ev) + ' '}{ev.title}
+                </span>
               ))}
               {dayLayout.unscheduled.length > 0 && <span className="text-[10.5px] uppercase tracking-wide text-muted-foreground">No time yet:</span>}
               {dayLayout.unscheduled.map(t => (
@@ -333,6 +378,13 @@ export default function CalendarPage() {
                   <span className="text-[10.5px] uppercase tracking-wide text-muted-foreground">{d.type}</span>
                 </div>
               ))}
+              {day.events.map(ev => (
+                <div key={ev.id} className="flex items-center gap-2 text-[13px] pl-1" title={ev.location ? `${ev.title} · ${ev.location}` : ev.title}>
+                  <CalendarDays className="h-3 w-3 shrink-0 text-[hsl(205_65%_48%)]" />
+                  <span className="text-[11px] text-muted-foreground tabular shrink-0 w-14">{evTime(ev)}</span>
+                  <span className="flex-1 truncate text-[hsl(205_45%_38%)]">{ev.title}</span>
+                </div>
+              ))}
               {day.tasks.map(t => (
                 <button key={t.id} onClick={() => setOpenTask(t)} className="flex items-center gap-2 text-[13px] pl-1 text-left hover:text-[hsl(17_63%_47%)]">
                   <span className="h-2 w-2 rounded-full shrink-0" style={{ background: areaColor(t.areaId) }} />
@@ -347,7 +399,7 @@ export default function CalendarPage() {
       )}
 
       <p className="text-[11px] text-muted-foreground">
-        Showing your Daybook tasks (by due date) and Dates to Remember. To see these in Google / Microsoft 365 / Apple Calendar, turn on <b>Calendar sync</b> in Settings — it gives you a private feed link your calendar keeps up to date automatically.
+        Showing your Daybook tasks (by due date), Dates to Remember{importUrl ? ', and your connected calendar’s events (in blue)' : ''}. {importUrl ? 'Calendar events are read-only.' : <>To see your Google / Outlook / Apple calendar events here, connect it under <b>Settings → Bring your calendar into Daybook</b>.</>} You can also push your Daybook tasks out to your calendar with <b>Settings → Show your tasks in your calendar</b>.
       </p>
 
       <TaskDetail task={openTask} onClose={() => setOpenTask(null)} onEdit={t => setEditTask(t)} />

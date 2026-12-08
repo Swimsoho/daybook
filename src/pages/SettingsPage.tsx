@@ -276,6 +276,55 @@ function TrackerSetupRow({ tracker, expanded, onToggle, onUpdate, onUp, onDown, 
   )
 }
 
+// Bring the user's EXISTING calendar into Daybook (read-only) by pasting its private iCal link.
+// Stores the link in settings (syncs across devices); the Calendar page fetches + shows the events.
+function CalendarImport({ cloud }: { cloud?: Cloud }) {
+  const { state, updateSettings } = useStore()
+  const saved = state.settings.calendarImportUrl ?? ''
+  const [url, setUrl] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+  if (!cloud) return <p className="text-[12px] text-muted-foreground italic">Sign in to a real account to connect your calendar.</p>
+  const connect = async () => {
+    const u = url.trim()
+    if (!u) return
+    setBusy(true); setStatus(null)
+    const r = await cloud.importCalendar(u)
+    setBusy(false)
+    if (r.error) { toast.error(r.error); return }
+    updateSettings({ calendarImportUrl: u })
+    const n = r.events?.length ?? 0
+    setStatus(`Connected — ${n} event${n === 1 ? '' : 's'} found. They now show on your Calendar page.`)
+    toast.success('Calendar connected')
+  }
+  const remove = () => { updateSettings({ calendarImportUrl: undefined }); setUrl(''); setStatus(null); toast('Calendar disconnected') }
+  return (
+    <div className="grid gap-3">
+      <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[12px] text-muted-foreground leading-relaxed">
+        <b className="text-foreground">How it works:</b> paste your calendar’s private <b>iCal (ICS) link</b> and Daybook shows your real events on the Calendar &amp; Today views, next to your tasks. Read-only — Daybook never changes your calendar. (Creating/editing events back in your calendar would need a Google/Outlook sign-in, which we can add later.)
+      </div>
+      <div className="grid gap-1.5">
+        <Label className="text-xs">Your calendar’s secret iCal (ICS) link</Label>
+        <div className="flex gap-2">
+          <Input placeholder="https://…  (ends in .ics, or a webcal:// link)" value={url} onChange={e => setUrl(e.target.value)} className="h-8 flex-1 text-[12px]" />
+          <Button size="sm" className="h-8 shrink-0" disabled={!url.trim() || busy} onClick={connect}>{busy ? 'Checking…' : saved && saved === url.trim() ? 'Re-check' : 'Connect'}</Button>
+          {saved && <Button size="sm" variant="ghost" className="h-8 shrink-0 text-muted-foreground" onClick={remove}>Remove</Button>}
+        </div>
+        {status
+          ? <p className="text-[11.5px] text-[hsl(152_42%_32%)]">{status}</p>
+          : saved && <p className="text-[11.5px] text-muted-foreground">Connected — your events show on the Calendar page.</p>}
+      </div>
+      <div className="grid gap-2 text-[12px] text-muted-foreground">
+        <div className="text-[11px] uppercase tracking-wide font-semibold text-foreground">Where to find your link</div>
+        <div><b className="text-foreground">Google Calendar</b> (on a computer): Settings → under <b>Settings for my calendars</b> pick your calendar → <b>Integrate calendar</b> → copy the <b>Secret address in iCal format</b>.</div>
+        <div><b className="text-foreground">Outlook</b>: Settings → Calendar → <b>Shared calendars</b> → under <b>Publish a calendar</b> pick the calendar and <b>Can view all details</b> → Publish → copy the <b>ICS</b> link.</div>
+        <div><b className="text-foreground">Apple iCloud</b>: on icloud.com → Calendar → click the share icon next to a calendar → <b>Public Calendar</b> → copy the link.</div>
+        <div className="italic">Keep this link private — anyone with it can see that calendar.</div>
+      </div>
+    </div>
+  )
+}
+
 // Calendar subscribe feed — create a private link to the calendar-feed Edge Function, show it with
 // per-provider subscribe steps, and rotate/turn it off. One-way (Daybook → Google/Outlook/Apple).
 function CalendarSync({ cloud }: { cloud?: Cloud }) {
@@ -864,7 +913,11 @@ export default function SettingsPage({ cloud }: { cloud?: Cloud }) {
           )}
         </Section>
 
-        <Section cat="channels" title="Show your tasks in your calendar" sub="Your dated Daybook tasks appear automatically inside the calendar you already use — Google, Outlook or Apple — alongside your normal events. Set it up once; it keeps itself up to date.">
+        <Section cat="channels" title="Bring your calendar into Daybook" sub="See your existing Google, Outlook or Apple calendar events inside Daybook — paste your calendar's private link. No sign-in, no setup, read-only.">
+          <CalendarImport cloud={cloud} />
+        </Section>
+
+        <Section cat="channels" title="Show your tasks in your calendar" sub="The other direction — your dated Daybook tasks appear automatically inside the calendar you already use (Google, Outlook or Apple), alongside your normal events. Set it up once; it keeps itself up to date.">
           <CalendarSync cloud={cloud} />
         </Section>
 

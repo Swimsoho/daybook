@@ -30,6 +30,16 @@ export interface PortalHandle {
   save: (s: AppState) => void
 }
 
+/** A read-only event pulled from a user's external calendar (Google/Outlook/Apple) via its iCal link. */
+export interface ExternalEvent {
+  id: string
+  title: string
+  start: string // ISO
+  end: string   // ISO
+  allDay: boolean
+  location?: string
+}
+
 export interface MovieLookupResult {
   ok?: boolean
   notFound?: boolean
@@ -132,6 +142,8 @@ export interface Cloud {
   // (same ANTHROPIC_API_KEY). Returns { error } if not deployed / key not set.
   brainstormIdea: (idea: string, context: { project?: string; outcome?: string }) => Promise<BrainstormResult>
   analyzeIdea: (idea: string, context: { project?: string; outcome?: string }) => Promise<AnalyzeResult>
+  // Read a user's external calendar (by its iCal link) into Daybook — returns events, never stores or changes the calendar.
+  importCalendar: (url: string) => Promise<{ events?: ExternalEvent[]; error?: string }>
   admin: {
     listUsers: () => Promise<AdminUser[]>
     invite: (u: { name: string; email: string; role: Role }) => Promise<string | null>
@@ -1007,6 +1019,11 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
       const { data, error } = await supabase!.functions.invoke('idea-analyze', { body: { idea, project: context.project, outcome: context.outcome } })
       if (error) return { error: await readFnError(error) }
       return (data ?? { error: 'No response' }) as AnalyzeResult
+    },
+    importCalendar: async url => {
+      const { data, error } = await supabase!.functions.invoke('calendar-import', { body: { url } })
+      if (error) return { error: await readFnError(error) }
+      return (data ?? { error: 'No response' }) as { events?: ExternalEvent[]; error?: string }
     },
     admin: {
       async listUsers() {
