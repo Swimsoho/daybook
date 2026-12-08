@@ -312,13 +312,13 @@ function WidgetShell({
       )}
       <div
         ref={resizeRef}
-        // In normal viewing an auto-grow widget expands to fit ALL its content — no inner scrollbar,
-        // the page scrolls instead. A previously-set height is honoured only as a minimum, so
-        // resizing still makes a widget taller but content is never clipped. While arranging
-        // (customize), we keep the fixed height + resize handle so the drag-to-resize UX works.
+        // In normal viewing an auto-grow widget fits its content exactly — no inner scrollbar and
+        // no leftover empty space when content is short (a stored height is NOT applied as a
+        // minimum here, otherwise a once-resized widget keeps a tall blank gap). The saved height
+        // still drives the resize handle while arranging (customize), so drag-to-resize persists.
         style={
           autoGrow && !customize
-            ? { minHeight: height ? `${height}px` : undefined }
+            ? undefined
             : { height: height ? `${height}px` : undefined, minHeight: customize ? 96 : undefined }
         }
         className={cn(autoGrow && !customize ? 'overflow-visible' : 'overflow-auto', customize && 'resize-y')}
