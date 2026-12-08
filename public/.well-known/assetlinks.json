@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.daybook.twa",
+      "sha256_cert_fingerprints": [
+        "F6:66:7A:DF:EE:B8:3D:82:9B:A2:6F:9E:07:D1:15:4F:83:E3:A0:00:D4:02:65:4E:48:8F:49:B9:CE:41:EF:E7"
+      ]
+    }
+  }
+]
