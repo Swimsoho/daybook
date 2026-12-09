@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { Entry, Tracker, TrackerColumn, addMonths, today } from '@/lib/model'
 import { useStore } from '@/lib/store'
 import { useIsMobile } from '@/mobile/lib/useIsMobile'
-import { useCloud, type EntrySuggestion } from '@/lib/cloud'
+import { useCloud, type EntrySuggestion, type AiRecommendation } from '@/lib/cloud'
 import { ExportMenu } from '@/components/ExportMenu'
 import { ViewExport } from '@/lib/exportView'
 import { EmptyNote, Stars } from '@/components/bits'
@@ -106,6 +106,7 @@ export default function CollectionsPage() {
   const isMobile = useIsMobile().isMobile
   const [bulkLookup, setBulkLookup] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
+  const [recommending, setRecommending] = useState(false)
   /**
    * Multi-select. Off by default: checkboxes on every row all the time make a reading view
    * feel like a form. Turning Select on reveals them and the action bar.
@@ -538,6 +539,11 @@ export default function CollectionsPage() {
               {bulkLookup ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}Fill from web
             </Button>
           )}
+          {tracker.id === 'trk_ai' && (
+            <Button size="sm" variant="outline" className="h-7 border-[hsl(205_45%_55%)] text-[hsl(205_50%_40%)]" onClick={() => setRecommending(true)} title="Describe what you want to do — get the best AI tools for it">
+              <Sparkles className="h-3.5 w-3.5 mr-1" />Recommend by goal
+            </Button>
+          )}
           {(topTab === 'collections' || isWatchTracker(tracker)) && (
             <Button size="sm" variant="outline" className="h-7 border-[hsl(40_65%_55%)] text-[hsl(40_65%_35%)]" onClick={() => setSuggesting(true)} title="Suggests popular tools NOT yet on your list — discovery, not filling in details">
               <Sparkles className="h-3.5 w-3.5 mr-1" />Suggest
@@ -833,6 +839,7 @@ export default function CollectionsPage() {
       <EntryDialog tracker={tracker} open={adding || !!editEntry} entry={editEntry} onClose={() => { setAdding(false); setEditEntry(null) }} />
       <ImportEntriesDialog tracker={tracker} open={importing} onClose={() => setImporting(false)} />
       <SuggestionsDialog tracker={tracker} entries={entries} open={suggesting} onClose={() => setSuggesting(false)} />
+      <RecommendDialog tracker={tracker} entries={entries} open={recommending} onClose={() => setRecommending(false)} />
     </div>
   )
 }
@@ -931,6 +938,107 @@ function SuggestionsDialog({ tracker, entries, open, onClose }: { tracker: Track
               </div>
             ))}
             <p className="text-[11px] text-muted-foreground text-center pt-1">Real {isWatch ? 'titles from TMDB' : 'picks'}, tuned to your list. Ignored picks are remembered.</p>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// "Which AI should I use?" — describe a goal in plain words and get the best-fitting AI tools for it
+// (via the recommend-ai Edge Function). Each pick can be added straight to the AI Tools list, and
+// tools already on the list are flagged instead of re-added.
+function RecommendDialog({ tracker, entries, open, onClose }: { tracker: Tracker; entries: Entry[]; open: boolean; onClose: () => void }) {
+  const { addEntry } = useStore()
+  const cloud = useCloud()
+  const [goal, setGoal] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [recs, setRecs] = useState<AiRecommendation[]>([])
+  const titleCol = tracker.columns.find(c => c.isTitle) ?? tracker.columns[0]
+  const catCol = tracker.columns.find(c => c.key === 'category')
+  const whatCol = tracker.columns.find(c => c.key === 'what')
+  const urlCol = tracker.columns.find(c => c.key === 'url')
+  const listCol = tracker.columns.find(c => c.key === 'list')
+
+  useEffect(() => { if (open) { setGoal(''); setRecs([]); setError(null) } }, [open])
+
+  const run = () => {
+    const q = goal.trim()
+    if (!q) { setError('Describe what you want to accomplish first.'); return }
+    if (!cloud) { setError('Recommendations need your real (signed-in) account — the demo has no cloud connection.'); return }
+    setLoading(true); setError(null); setRecs([])
+    cloud.recommendAiTools({
+      goal: q,
+      categories: catCol?.options ?? [],
+      owned: entries.map(e => titleOf(tracker, e)).filter(Boolean),
+    }).then(r => {
+      setLoading(false)
+      if (r.error) {
+        setError(r.error.includes('not configured') || r.error.includes('Function not found') || r.error.includes('deploy')
+          ? 'This needs the recommend-ai Edge Function with an Anthropic API key (same key as “Fill from web”). See claude/daybook-movie-streaming-setup.md (step 6b).'
+          : r.error)
+        return
+      }
+      const list = r.recommendations ?? []
+      setRecs(list)
+      if (!list.length) setError('No clear picks for that — try describing the goal a bit differently.')
+    }).catch(e => { setLoading(false); setError(String(e?.message ?? e)) })
+  }
+
+  const add = (r: AiRecommendation) => {
+    const values: Entry['values'] = { [titleCol.key]: r.name }
+    if (whatCol && r.what) values[whatCol.key] = r.what
+    if (catCol && r.category) values[catCol.key] = r.category
+    if (urlCol && r.url) values[urlCol.key] = r.url
+    if (listCol) values[listCol.key] = 'B – new'
+    addEntry(tracker.id, values)
+    setRecs(list => list.map(x => x.name === r.name ? { ...x, owned: true } : x))
+    toast.success(`Added “${r.name}” to ${tracker.name}`)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={o => !o && onClose()}>
+      <DialogContent className="sm:max-w-[600px] max-h-[86vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="font-display text-xl flex items-center gap-2"><Sparkles className="h-5 w-5 text-[hsl(205_50%_45%)]" />Which AI should I use?</DialogTitle>
+          <p className="text-[12.5px] text-muted-foreground">Describe what you’re trying to accomplish and get the best AI tools for it — add the ones you like to your list.</p>
+        </DialogHeader>
+        <div className="flex flex-col gap-2">
+          <Textarea
+            value={goal}
+            onChange={e => setGoal(e.target.value)}
+            onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') run() }}
+            placeholder="e.g. Turn my product photos into a short promo video with a voiceover"
+            className="min-h-[72px] text-[13.5px]"
+          />
+          <div className="flex justify-end">
+            <Button size="sm" className="h-8" onClick={run} disabled={loading}>
+              {loading ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}Recommend
+            </Button>
+          </div>
+        </div>
+        {loading && <div className="py-8 text-center text-[13px] text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin inline mr-2" />Finding the best AI tools for that…</div>}
+        {error && !loading && <div className="py-3 text-[13px] text-muted-foreground leading-relaxed">{error}</div>}
+        {!loading && recs.length > 0 && (
+          <div className="grid grid-cols-1 gap-2">
+            {recs.map(r => (
+              <div key={r.name} className="flex items-start gap-3 border border-border rounded-lg p-3 bg-card">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14px] font-medium flex items-center gap-2 flex-wrap">
+                    {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-[hsl(205_50%_42%)] hover:underline">{r.name}</a> : r.name}
+                    {r.category && <span className="text-[10.5px] text-muted-foreground border border-border rounded-full px-1.5 py-px">{r.category}</span>}
+                  </div>
+                  {r.why && <div className="text-[11.5px] text-[hsl(17_63%_47%)] font-medium mt-0.5">{r.why}</div>}
+                  {r.what && <p className="text-[12px] text-muted-foreground mt-1">{r.what}</p>}
+                </div>
+                <div className="shrink-0">
+                  {r.owned
+                    ? <span className="text-[11px] text-muted-foreground px-2 whitespace-nowrap">On your list</span>
+                    : <Button size="sm" className="h-7 px-3 text-[12px]" onClick={() => add(r)}><Plus className="h-3.5 w-3.5 mr-1" />Add</Button>}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </DialogContent>

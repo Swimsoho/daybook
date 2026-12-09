@@ -62,6 +62,21 @@ export interface SuggestEntriesResult {
   error?: string
   suggestions?: EntrySuggestion[]
 }
+// "Recommend an AI tool for this goal" — the user describes what they want to do and gets the best
+// tools for it, each flagged if it's already on their list.
+export interface AiRecommendation {
+  name: string
+  what: string
+  why: string
+  category: string
+  url: string
+  owned: boolean
+}
+export interface RecommendAiResult {
+  ok?: boolean
+  error?: string
+  recommendations?: AiRecommendation[]
+}
 
 export interface TaskResearchResult {
   ok?: boolean
@@ -135,6 +150,9 @@ export interface Cloud {
   // search the live web and return a practical, actionable answer. Same ANTHROPIC_API_KEY secret as
   // generic suggestEntries. Returns { error } if the function isn't deployed / the key isn't set.
   researchTask: (payload: { query: string; title?: string; notes?: string }) => Promise<TaskResearchResult>
+  // "Which AI tool should I use for X?" — describe a goal, get the best-fitting AI tools (same
+  // ANTHROPIC_API_KEY secret). Returns { error } if the recommend-ai function isn't deployed.
+  recommendAiTools: (payload: { goal: string; categories?: string[]; owned?: string[] }) => Promise<RecommendAiResult>
   // Fill "what it does" + category for an AI Tools entry from its name/URL — calls the ai-lookup
   // Edge Function (same ANTHROPIC_API_KEY). Returns { error } if not deployed / key not set.
   lookupAiTool: (name: string, url: string, categories: string[]) => Promise<AiLookupResult>
@@ -1004,6 +1022,11 @@ function CloudLoader({ userId, children }: { userId: string; children: (cloud: C
       const { data, error } = await supabase!.functions.invoke('task-research', { body: payload })
       if (error) return { error: await readFnError(error) }
       return (data ?? { error: 'No response' }) as TaskResearchResult
+    },
+    recommendAiTools: async (payload) => {
+      const { data, error } = await supabase!.functions.invoke('recommend-ai', { body: payload })
+      if (error) return { error: await readFnError(error) }
+      return (data ?? { error: 'No response' }) as RecommendAiResult
     },
     lookupAiTool: async (name, url, categories) => {
       const { data, error } = await supabase!.functions.invoke('ai-lookup', { body: { name, url, categories } })
