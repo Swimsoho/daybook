@@ -1,4 +1,4 @@
-import { ChevronRight, LayoutGrid, Rows3, Table2 } from 'lucide-react';
+import { ChevronRight, LayoutGrid, Rows3, Sparkles, Table2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMemo, useState } from 'react';
 import { BottomSheet, SheetTitle } from '@/mobile/components/BottomSheet';
@@ -20,6 +20,7 @@ import {
   visibleColumns,
 } from '@/mobile/lib/collections';
 import { useStore } from '@/lib/store';
+import { useCloud, type AiRecommendation } from '@/lib/cloud';
 import type { Entry, Tracker, TrackerColumn } from '@/lib/model';
 
 type TrackerView = Tracker['defaultView'];
@@ -107,6 +108,7 @@ function TrackerScreen({
   const { state, addEntry, updateEntry, patchEntries, deleteEntries } = useStore();
   const { entries } = state;
   const [view, setView] = useState<TrackerView>(tracker.defaultView);
+  const [recommending, setRecommending] = useState(false);
   const [editing, setEditing] = useState<Entry | 'new' | null>(null);
   /** multi-select — off by default so a reading view stays a reading view */
   const [selectMode, setSelectMode] = useState(false);
@@ -163,6 +165,16 @@ function TrackerScreen({
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <h2 className="font-display m-0 text-[19px] font-semibold">{tracker.name}</h2>
         <div className="flex shrink-0 gap-2">
+          {tracker.id === 'trk_ai' ? (
+            <button
+              type="button"
+              onClick={() => setRecommending(true)}
+              className="inline-flex items-center gap-1 rounded-[14px] border px-3 py-[6px] text-[12px] font-semibold active:opacity-70"
+              style={{ color: 'hsl(205 50% 40%)', borderColor: 'hsl(205 45% 60%)' }}
+            >
+              <Sparkles size={13} /> Recommend
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => (selectMode ? clearSelection() : setSelectMode(true))}
@@ -233,7 +245,120 @@ function TrackerScreen({
           }}
         />
       ) : null}
+
+      {recommending ? (
+        <RecommendSheet tracker={tracker} onClose={() => setRecommending(false)} />
+      ) : null}
     </div>
+  );
+}
+
+// "Which AI should I use?" on mobile — describe a goal, get the best AI tools for it (via the
+// recommend-ai Edge Function), and add any to the AI Tools list. Mirrors the desktop RecommendDialog.
+function RecommendSheet({ tracker, onClose }: { tracker: Tracker; onClose: () => void }) {
+  const { state, addEntry } = useStore();
+  const cloud = useCloud();
+  const [goal, setGoal] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recs, setRecs] = useState<AiRecommendation[]>([]);
+  const titleCol = titleColumn(tracker);
+  const catCol = tracker.columns.find((c) => c.key === 'category');
+  const whatCol = tracker.columns.find((c) => c.key === 'what');
+  const urlCol = tracker.columns.find((c) => c.key === 'url');
+  const listCol = tracker.columns.find((c) => c.key === 'list');
+  const rows = state.entries.filter((e) => e.trackerId === tracker.id);
+
+  const run = () => {
+    const q = goal.trim();
+    if (!q) { setError('Describe what you want to accomplish first.'); return; }
+    if (!cloud) { setError('Recommendations need your real (signed-in) account.'); return; }
+    setLoading(true); setError(null); setRecs([]);
+    cloud
+      .recommendAiTools({
+        goal: q,
+        categories: catCol?.options ?? [],
+        owned: rows.map((e) => String(e.values[titleCol.key] ?? '')).filter(Boolean),
+      })
+      .then((r) => {
+        setLoading(false);
+        if (r.error) {
+          setError(
+            r.error.includes('Function not found') || r.error.includes('deploy') || r.error.includes('not configured')
+              ? 'This needs the recommend-ai function deployed (same key as “Fill from web”).'
+              : r.error,
+          );
+          return;
+        }
+        const list = r.recommendations ?? [];
+        setRecs(list);
+        if (!list.length) setError('No clear picks — try describing the goal differently.');
+      })
+      .catch((e) => { setLoading(false); setError(String(e?.message ?? e)); });
+  };
+
+  const add = (r: AiRecommendation) => {
+    const values: Entry['values'] = { [titleCol.key]: r.name };
+    if (whatCol && r.what) values[whatCol.key] = r.what;
+    if (catCol && r.category) values[catCol.key] = r.category;
+    if (urlCol && r.url) values[urlCol.key] = r.url;
+    if (listCol) values[listCol.key] = 'B – new';
+    addEntry(tracker.id, values);
+    setRecs((list) => list.map((x) => (x.name === r.name ? { ...x, owned: true } : x)));
+    toast.success(`Added “${r.name}”`);
+  };
+
+  return (
+    <BottomSheet open onClose={onClose} height="86%" title={<SheetTitle>Which AI should I use?</SheetTitle>}>
+      <p className="mt-0 mb-2 text-[12.5px] text-muted-foreground">
+        Describe what you’re trying to do — get the best AI tools for it, and add the ones you like.
+      </p>
+      <textarea
+        value={goal}
+        onChange={(e) => setGoal(e.target.value)}
+        placeholder="e.g. Turn my product photos into a short promo video with a voiceover"
+        className={textareaClass}
+        rows={3}
+      />
+      <div className="mt-2">
+        <PrimaryButton onClick={run}>{loading ? 'Finding…' : 'Recommend'}</PrimaryButton>
+      </div>
+      {error ? <p className="mt-2 mb-0 text-[12.5px] text-muted-foreground">{error}</p> : null}
+      <div className="mt-3 flex flex-col gap-2">
+        {recs.map((r) => (
+          <div key={r.name} className="rounded-[12px] border border-border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[14px] font-semibold">{r.name}</span>
+              {r.owned ? (
+                <span className="shrink-0 text-[11px] text-muted-foreground">On your list</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => add(r)}
+                  className="shrink-0 rounded-[12px] bg-primary px-3 py-[5px] text-[12px] font-semibold text-primary-foreground active:opacity-80"
+                >
+                  Add
+                </button>
+              )}
+            </div>
+            {r.category ? <div className="mt-0.5 text-[11px] text-muted-foreground">{r.category}</div> : null}
+            {r.why ? <div className="mt-1 text-[11.5px] font-medium" style={{ color: 'hsl(17 63% 47%)' }}>{r.why}</div> : null}
+            {r.what ? <p className="mt-1 mb-0 text-[12px] text-muted-foreground">{r.what}</p> : null}
+            {r.url ? (
+              <a
+                href={r.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-block text-[11.5px]"
+                style={{ color: 'hsl(205 50% 42%)' }}
+              >
+                {r.url.replace(/^https?:\/\//, '')}
+              </a>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </BottomSheet>
   );
 }
 
